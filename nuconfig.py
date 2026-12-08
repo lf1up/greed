@@ -1,3 +1,4 @@
+import json
 import logging
 from typing import *
 
@@ -13,6 +14,34 @@ class NuConfig:
 
     def __getitem__(self, item):
         return self.data.__getitem__(item)
+
+    def apply_environment(self, template, environ):
+        """Override template keys with runtime values, retaining their TOML types."""
+        aliases = {
+            "GREED__TELEGRAM__TOKEN": "TELEGRAM_BOT_TOKEN",
+            "GREED__PAYMENTS__CREDITCARD__CREDIT_CARD_TOKEN": "TELEGRAM_PAYMENT_PROVIDER_TOKEN",
+            "GREED__DATABASE__ENGINE": "DB_ENGINE",
+        }
+
+        def apply(section, schema, prefix):
+            for key, default in schema.items():
+                name = prefix + "__" + key.upper()
+                if isinstance(default, dict):
+                    apply(section[key], default, name)
+                    continue
+                if name not in environ:
+                    name = aliases.get(name)
+                if name is None or name not in environ:
+                    continue
+                value = environ[name]
+                if name == "DB_ENGINE" and not value:
+                    continue  # An empty DB_ENGINE historically falls back to the config.
+                try:
+                    section[key] = _parse_env_value(value, default)
+                except (ValueError, TypeError):
+                    raise ValueError(f"{name} expects a {type(default).__name__} value") from None
+
+        apply(self.data, template.data, "GREED")
 
     def cmplog(self, other) -> bool:
         """Compare two different NuConfig objects and log information about which keys are missing or invalid.
@@ -89,3 +118,24 @@ class NuConfig:
             result["__missing__"] = missing
 
         return result
+
+
+def _parse_env_value(raw, default):
+    if isinstance(default, str):
+        return raw
+    if isinstance(default, bool):
+        value = raw.strip().lower()
+        if value in ("true", "1"):
+            return True
+        if value in ("false", "0"):
+            return False
+        raise ValueError("invalid boolean")
+    if isinstance(default, list):
+        values = json.loads(raw)
+        # The only empty list in the schema is Telegram's integer tip_presets.
+        element_type = type(default[0]) if default else int
+        allowed = (int, float) if element_type is float else (element_type,)
+        if not isinstance(values, list) or any(type(item) not in allowed for item in values):
+            raise ValueError("invalid list")
+        return [element_type(item) for item in values]
+    return type(default)(raw)

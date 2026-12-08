@@ -29,19 +29,23 @@ def main():
     logging.root.setLevel("INFO")
     log.debug("Set logging level to INFO while the config is being loaded")
 
-    # Ensure the template config file exists
-    if not os.path.isfile("config/template_config.toml"):
+    template_path = "config/template_config.toml"
+    if not os.path.isfile(template_path):
         log.fatal("config/template_config.toml does not exist!")
         exit(254)
 
     # Check where the config path is located from the CONFIG_PATH environment variable
     config_path = os.environ.get("CONFIG_PATH", "config/config.toml")
 
+    env_token = "TELEGRAM_BOT_TOKEN" in os.environ or "GREED__TELEGRAM__TOKEN" in os.environ
+    if not os.path.isfile(config_path) and env_token:
+        config_path = template_path
+
     # If the config file does not exist, clone the template and exit
     if not os.path.isfile(config_path):
         log.debug("config/config.toml does not exist.")
 
-        with open("config/template_config.toml", encoding="utf8") as template_cfg_file, \
+        with open(template_path, encoding="utf8") as template_cfg_file, \
                 open(config_path, "w", encoding="utf8") as user_cfg_file:
             # Copy the template file to the config file
             user_cfg_file.write(template_cfg_file.read())
@@ -51,7 +55,7 @@ def main():
         exit(1)
 
     # Compare the template config with the user-made one
-    with open("config/template_config.toml", encoding="utf8") as template_cfg_file, \
+    with open(template_path, encoding="utf8") as template_cfg_file, \
             open(config_path, encoding="utf8") as user_cfg_file:
         template_cfg = nuconfig.NuConfig(template_cfg_file)
         user_cfg = nuconfig.NuConfig(user_cfg_file)
@@ -62,6 +66,20 @@ def main():
             log.debug("Configuration parsed successfully!")
 
     address = os.getenv("CRYPTO_TOPUP_ADDRESS", "").strip()
+    if env_token and os.path.samefile(config_path, template_path):
+        user_cfg["Payments"]["CreditCard"]["credit_card_token"] = ""
+        if address:
+            user_cfg["Payments"]["Cash"]["enable_pay_with_cash"] = False
+
+    try:
+        user_cfg.apply_environment(template_cfg, os.environ)
+    except ValueError as exc:
+        log.error("%s", exc)
+        sys.exit(2)
+    if not user_cfg["Telegram"]["token"].strip():
+        log.error("A non-empty Telegram bot token is required.")
+        sys.exit(2)
+
     if address and not valid_tron_address(address):
         log.error("CRYPTO_TOPUP_ADDRESS must be a valid TRON Base58Check receiving address.")
         sys.exit(2)
@@ -81,14 +99,9 @@ def main():
     # Ignore most python-telegram-bot logs, as they are useless most of the time
     logging.getLogger("telegram").setLevel("ERROR")
 
-    # Find the database URI
-    # Through environment variables first
-    if db_engine := os.environ.get("DB_ENGINE"):
-        log.debug("Sqlalchemy engine overridden by the DB_ENGINE envvar.")
-    # Then via the config file
-    else:
-        db_engine = user_cfg["Database"]["engine"]
-        log.debug("Using sqlalchemy engine set in the configuration file.")
+    db_engine = user_cfg["Database"]["engine"]
+    if db_engine.startswith("postgres://"):
+        db_engine = "postgresql://" + db_engine[len("postgres://"):]
 
     # Create the database engine
     log.debug("Creating the sqlalchemy engine...")

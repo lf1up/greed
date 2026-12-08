@@ -14,6 +14,37 @@
 >
 > This was my high school finals project and is provided here for showcase purposes.
 
+## DigitalOcean App Platform
+
+Deploy one worker from the `live` branch with `Containerfile` as the Dockerfile path.
+For a USDT-only shop, set these worker variables at runtime.
+
+| Variable | Value |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Your BotFather token. Mark it encrypted. |
+| `DB_ENGINE` | `${postgres-db.DATABASE_URL}` for an attached PostgreSQL component named `postgres-db`. Substitute your component name. |
+| `CRYPTO_TOPUP_ADDRESS` | Your public USDT receiving address on TRON (TRC-20). |
+
+When a bot token is supplied and the config file is absent, Greed uses its bundled template
+in memory. You can leave `CONFIG_PATH` unset. In this mode card payments start disabled,
+a configured USDT address hides the cash button, and manual manager credits remain enabled.
+Set `TELEGRAM_PAYMENT_PROVIDER_TOKEN` to enable card invoices.
+
+Every setting in [the config template](config/template_config.toml) can be overridden
+using `GREED__SECTION__KEY`, with another double underscore for each nested table.
+For example:
+
+```dotenv
+GREED__LANGUAGE__DEFAULT_LANGUAGE=en
+GREED__LANGUAGE__ENABLED_LANGUAGES=["en","ru"]
+GREED__PAYMENTS__CASH__ENABLE_PAY_WITH_CASH=false
+GREED__PAYMENTS__CASH__ENABLE_CREATE_TRANSACTION=true
+```
+
+Enter strings directly, lists as JSON arrays, and booleans as `true`/`false` or `1`/`0`.
+Existing config files remain the base for overrides. A fully qualified `GREED__...` variable
+takes precedence over its short alias, which takes precedence over the file value.
+
 ## Manual USDT top-ups
 
 Set the runtime environment variable `CRYPTO_TOPUP_ADDRESS` to your public TRON receiving
