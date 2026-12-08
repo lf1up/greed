@@ -311,6 +311,12 @@ edit_current_value = "O valor atual é:\n" \
                      "<i>Pressione o botão Ignorar abaixo desta mensagem para manter o mesmo valor.</i>"
 
 # Payment: cash payment info
+payment_usdt = (
+    "Para adicionar saldo, envie USDT pela rede TRON (TRC-20).\n<code>{address}</code>\n\n"
+    "Antes do envio, combine o valor com a loja e informe seu ID de cliente <code>{user_id}</code>.\n"
+    "A loja creditará o saldo após verificar a transferência."
+)
+
 payment_cash = "Você pode pagar em dinheiro no local físico da loja.\n" \
                "Pague na finalização da compra e dê este id ao gerente:\n" \
                "<b>{user_cash_id}</b>"

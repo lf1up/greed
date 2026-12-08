@@ -745,37 +745,30 @@ class Worker(threading.Thread):
     def __add_credit_menu(self):
         """Add more credit to the account."""
         log.debug("Displaying __add_credit_menu")
-        # Create a payment methods keyboard
-        keyboard = list()
-        # Add the supported payment methods to the keyboard
-        # Cash
+        cash = self.loc.get("menu_cash")
+        card = self.loc.get("menu_credit_card")
+        address = self.cfg["Payments"].get("crypto_topup_address")
+        methods = []
         if self.cfg["Payments"]["Cash"]["enable_pay_with_cash"]:
-            keyboard.append([telegram.KeyboardButton(self.loc.get("menu_cash"))])
-        # Telegram Payments
-        if self.cfg["Payments"]["CreditCard"]["credit_card_token"] != "":
-            keyboard.append([telegram.KeyboardButton(self.loc.get("menu_credit_card"))])
-        # Keyboard: go back to the previous menu
-        keyboard.append([telegram.KeyboardButton(self.loc.get("menu_cancel"))])
-        # Send the keyboard to the user
+            methods.append(cash)
+        if self.cfg["Payments"]["CreditCard"]["credit_card_token"]:
+            methods.append(card)
+        if address:
+            methods.append("USDT (TRC-20)")
+        methods.append(self.loc.get("menu_cancel"))
+
+        keyboard = [[telegram.KeyboardButton(method)] for method in methods]
         self.bot.send_message(self.chat.id, self.loc.get("conversation_payment_method"),
                               reply_markup=telegram.ReplyKeyboardMarkup(keyboard, one_time_keyboard=True))
-        # Wait for a reply from the user
-        selection = self.__wait_for_specific_message(
-            [self.loc.get("menu_cash"), self.loc.get("menu_credit_card"), self.loc.get("menu_cancel")],
-            cancellable=True)
-        # If the user has selected the Cash option...
-        if selection == self.loc.get("menu_cash") and self.cfg["Payments"]["Cash"]["enable_pay_with_cash"]:
-            # Go to the pay with cash function
+        selection = self.__wait_for_specific_message(methods, cancellable=True)
+        if selection == cash:
             self.bot.send_message(self.chat.id,
                                   self.loc.get("payment_cash", user_cash_id=self.user.identifiable_str()))
-        # If the user has selected the Credit Card option...
-        elif selection == self.loc.get("menu_credit_card") and self.cfg["Payments"]["CreditCard"]["credit_card_token"]:
-            # Go to the pay with credit card function
+        elif selection == card:
             self.__add_credit_cc()
-        # If the user has selected the Cancel option...
-        elif isinstance(selection, CancelSignal):
-            # Send him back to the previous menu
-            return
+        elif address and selection == "USDT (TRC-20)":
+            self.bot.send_message(self.chat.id, self.loc.get("payment_usdt", address=address,
+                                                             user_id=self.user.user_id))
 
     def __add_credit_cc(self):
         """Add money to the wallet through a credit card payment."""

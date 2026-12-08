@@ -11,6 +11,7 @@ import duckbot
 import localization
 import nuconfig
 import worker
+from utils import valid_tron_address
 
 try:
     import coloredlogs
@@ -59,6 +60,12 @@ def main():
             exit(2)
         else:
             log.debug("Configuration parsed successfully!")
+
+    address = os.getenv("CRYPTO_TOPUP_ADDRESS", "").strip()
+    if address and not valid_tron_address(address):
+        log.error("CRYPTO_TOPUP_ADDRESS must be a valid TRON Base58Check receiving address.")
+        sys.exit(2)
+    user_cfg["Payments"]["crypto_topup_address"] = address
 
     # Finish logging setup
     logging.root.setLevel(user_cfg["Logging"]["level"])

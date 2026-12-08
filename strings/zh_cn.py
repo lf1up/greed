@@ -312,6 +312,12 @@ edit_current_value = "当前值为:\n" \
                      "<i>按此消息下方的“跳过”按钮以保持相同的值.</i>"
 
 # Payment: cash payment info
+payment_usdt = (
+    "请使用 TRON 网络（TRC-20）转入 USDT 为余额充值。\n<code>{address}</code>\n\n"
+    "转账前，请与商家确认金额并提供您的用户 ID <code>{user_id}</code>.\n"
+    "商家核实转账后会为您充值。"
+)
+
 payment_cash = "您可以在商店的实际位置以现金支付.\n" \
                "在结帐时付款，并将此ID交给经理:\n" \
                "<b>{user_cash_id}</b>"

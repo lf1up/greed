@@ -14,6 +14,20 @@
 >
 > This was my high school finals project and is provided here for showcase purposes.
 
+## Manual USDT top-ups
+
+Set the runtime environment variable `CRYPTO_TOPUP_ADDRESS` to your public TRON receiving
+address and restart Greed. **Add Credit → USDT (TRC-20)** shows the same address to every
+customer. Leaving the variable empty hides the option. Greed validates the address checksum
+at startup. Confirm that the address belongs to your wallet before sharing it.
+
+Agree on the amount in shop currency and how to identify each deposit before the customer pays.
+Verify the confirmed USDT transfer on TRON and its association with the customer. A public
+transaction hash alone does not identify the payer. An authorized manager can then use
+**Create transaction** to credit the shop balance. Record the transfer reference in the
+transaction notes and check previous credits to avoid applying it twice.
+This flow uses the existing `Payments.Cash.enable_create_transaction` setting for manual credits.
+
 ## Screenshots
 
 ![](.media/screenshot-1.png)

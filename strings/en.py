@@ -311,6 +311,12 @@ edit_current_value = "The current value is:\n" \
                      "<i>Press the Skip button below this message to keep the same value.</i>"
 
 # Payment: cash payment info
+payment_usdt = (
+    "Receive shop credit by sending USDT on TRON (TRC-20).\n<code>{address}</code>\n\n"
+    "Before sending, agree on the amount with the shop and give them your customer ID <code>{user_id}</code>.\n"
+    "The shop credits your balance after verifying the transfer."
+)
+
 payment_cash = "You can pay in cash at the physical location of the store.\n" \
                "Pay at checkout, and give this id to the manager:\n" \
                "<b>{user_cash_id}</b>"
