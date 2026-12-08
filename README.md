@@ -16,7 +16,8 @@
 
 ## DigitalOcean App Platform
 
-Deploy one worker from the `live` branch with `Containerfile` as the Dockerfile path.
+Select the `live` branch and leave the source directory empty. App Platform detects the
+root `Dockerfile`. Deploy one worker using the image’s default run command.
 For a USDT-only shop, set these worker variables at runtime.
 
 | Variable | Value |

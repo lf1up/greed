@@ -8,3 +8,4 @@ strings/README.md
 .gitignore
 .python-version
 Containerfile
+Dockerfile
