@@ -766,8 +766,12 @@ class Worker(threading.Thread):
             self.__add_credit_cc()
         elif selection == crypto:
             address = self.__crypto_topup_address()
-            self.bot.send_message(self.chat.id, self.loc.get("payment_usdt", address=address,
-                                                             user_id=self.user.user_id))
+            instructions = self.loc.get("payment_usdt", address=address, user_id=self.user.user_id)
+            manager = self.cfg["Telegram"].get("manager_username")
+            if manager:
+                contact = f'<a href="https://t.me/{manager}">@{manager}</a>'
+                instructions += "\n\n" + self.loc.get("payment_usdt_manager", contact=contact)
+            self.bot.send_message(self.chat.id, instructions)
 
     def __crypto_topup_address(self):
         return db.ShopSetting.get_value(self.engine, "crypto_topup_address",

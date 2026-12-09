@@ -322,6 +322,8 @@ payment_usdt = (
     "The shop credits your balance after verifying the transfer."
 )
 
+payment_usdt_manager = "👤 Contact manager: {contact}"
+
 payment_cash = "You can pay in cash at the physical location of the store.\n" \
                "Pay at checkout, and give this id to the manager:\n" \
                "<b>{user_cash_id}</b>"
