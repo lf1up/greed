@@ -451,9 +451,7 @@ class Worker(threading.Thread):
             keyboard = [[telegram.KeyboardButton(self.loc.get("menu_order"))],
                         [telegram.KeyboardButton(self.loc.get("menu_order_status"))],
                         [telegram.KeyboardButton(self.loc.get("menu_add_credit"))],
-                        [telegram.KeyboardButton(self.loc.get("menu_language"))],
-                        [telegram.KeyboardButton(self.loc.get("menu_help")),
-                         telegram.KeyboardButton(self.loc.get("menu_bot_info"))]]
+                        [telegram.KeyboardButton(self.loc.get("menu_language"))]]
             contact_label = self.loc.get("menu_contact_manager") if manager else None
             if contact_label:
                 keyboard.append([telegram.KeyboardButton(contact_label)])
@@ -482,14 +480,6 @@ class Worker(threading.Thread):
             elif selection == self.loc.get("menu_language"):
                 # Display the language menu
                 self.__language_menu()
-            # If the user has selected the Bot Info option...
-            elif selection == self.loc.get("menu_bot_info"):
-                # Display information about the bot
-                self.__bot_info()
-            # If the user has selected the Help option...
-            elif selection == self.loc.get("menu_help"):
-                # Go to the Help menu
-                self.__help_menu()
             elif contact_label and selection == contact_label:
                 contact = telegram.InlineKeyboardButton(f"@{manager}", url=f"https://t.me/{manager}")
                 self.bot.send_message(self.chat.id, self.loc.get("contact_manager_prompt"),
@@ -892,11 +882,6 @@ class Worker(threading.Thread):
             return total_fee
         # Set the fee to 0 to ensure no accidental discounts are applied
         return 0
-
-    def __bot_info(self):
-        """Send information about the bot."""
-        log.debug("Displaying __bot_info")
-        self.bot.send_message(self.chat.id, self.loc.get("bot_info"))
 
     def __admin_menu(self):
         """Function called from the run method when the user is an administrator.
@@ -1314,36 +1299,6 @@ class Worker(threading.Thread):
         # Notify the admin of the success
         self.bot.send_message(self.chat.id, self.loc.get("success_transaction_created",
                                                          transaction=transaction.text(w=self)))
-
-    def __help_menu(self):
-        """Help menu. Allows the user to ask for assistance, get a guide or see some info about the bot."""
-        log.debug("Displaying __help_menu")
-        # Create a keyboard with the user help menu
-        keyboard = [[telegram.KeyboardButton(self.loc.get("menu_guide"))],
-                    [telegram.KeyboardButton(self.loc.get("menu_contact_shopkeeper"))],
-                    [telegram.KeyboardButton(self.loc.get("menu_cancel"))]]
-        # Send the previously created keyboard to the user (ensuring it can be clicked only 1 time)
-        self.bot.send_message(self.chat.id,
-                              self.loc.get("conversation_open_help_menu"),
-                              reply_markup=telegram.ReplyKeyboardMarkup(keyboard, one_time_keyboard=True))
-        # Wait for a reply from the user
-        selection = self.__wait_for_specific_message([
-            self.loc.get("menu_guide"),
-            self.loc.get("menu_contact_shopkeeper")
-        ], cancellable=True)
-        # If the user has selected the Guide option...
-        if selection == self.loc.get("menu_guide"):
-            # Send them the bot guide
-            self.bot.send_message(self.chat.id, self.loc.get("help_msg"))
-        # If the user has selected the Order Status option...
-        elif selection == self.loc.get("menu_contact_shopkeeper"):
-            # Find the list of available shopkeepers
-            shopkeepers = self.session.query(db.Admin).filter_by(display_on_help=True).join(db.User).all()
-            # Create the string
-            shopkeepers_string = "\n".join([admin.user.mention() for admin in shopkeepers])
-            # Send the message to the user
-            self.bot.send_message(self.chat.id, self.loc.get("contact_shopkeeper", shopkeepers=shopkeepers_string))
-        # If the user has selected the Cancel option the function will return immediately
 
     def __transaction_pages(self):
         """Display the latest transactions, in pages."""
