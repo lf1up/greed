@@ -176,6 +176,48 @@ class CatalogEncryptionTests(unittest.TestCase):
             self.assertEqual(connection.execute(select(products.c.name)).scalar_one(), "Deleted product")
         self.assertIn("product_locations", inspect(source).get_table_names())
 
+    def test_startup_migrates_an_empty_legacy_database_before_polling(self):
+        source, legacy, _, _, _ = self.legacy_database()
+        with source.begin() as connection:
+            connection.execute(legacy.tables["users"].insert(),
+                               {"user_id": 10, "first_name": "Customer", "language": "en", "credit": 700})
+            connection.execute(legacy.tables["transactions"].insert(),
+                               {"user_id": 10, "value": 700})
+        env = {"DB_ENGINE": str(source.url), "TELEGRAM_BOT_TOKEN": "test-token",
+               "CONFIG_PATH": str(self.directory / "missing.toml")}
+
+        class PollingStarted(Exception):
+            pass
+
+        with patch.dict(os.environ, env), patch("core.duckbot.factory") as factory, \
+                patch("core.migrate_empty_catalog", wraps=migrate_empty_catalog) as migration:
+            factory.return_value.return_value.get_updates.side_effect = PollingStarted
+            for _ in range(2):
+                with self.assertRaises(PollingStarted):
+                    core.main()
+            migration.assert_called_once()
+
+        self.assertEqual({column["name"] for column in inspect(source).get_columns("products")},
+                         {"id", "encrypted_details", "encrypted_image"})
+        with Session(source) as session:
+            self.assertEqual(session.get(db.User, 10).credit, 700)
+            self.assertEqual(session.query(db.Transaction).one().value, 700)
+
+    def test_startup_preserves_legacy_catalog_rows_and_exits(self):
+        source, _, products, _, _ = self.legacy_database()
+        with source.begin() as connection:
+            connection.execute(products.insert(), {"name": "Deleted product", "deleted": True})
+        env = {"DB_ENGINE": str(source.url), "TELEGRAM_BOT_TOKEN": "test-token",
+               "CONFIG_PATH": str(self.directory / "missing.toml")}
+        with patch.dict(os.environ, env), patch("core.duckbot.factory") as factory:
+            with self.assertLogs("core", level="ERROR") as logs, self.assertRaises(SystemExit) as stop:
+                core.main()
+            self.assertEqual(stop.exception.code, 2)
+            self.assertNotIn("Deleted product", " ".join(logs.output))
+            factory.assert_not_called()
+        with source.connect() as connection:
+            self.assertEqual(connection.execute(select(products.c.name)).scalar_one(), "Deleted product")
+
     def test_startup_requires_key_and_rejects_wrong_key_before_polling(self):
         db.TableDeclarativeBase.metadata.create_all(self.engine)
         with Session(self.engine) as session:

@@ -13,6 +13,7 @@ import duckbot
 import localization
 import nuconfig
 import worker
+from migrate_catalog import MigrationError, migrate_empty_catalog
 from utils import normalize_tron_address, valid_tron_address
 
 try:
@@ -127,8 +128,14 @@ def main():
         or inspector.has_table("product_locations")
         or inspector.has_table("additional_product_locations")
     ):
-        log.error("The database schema must be migrated before startup.")
-        sys.exit(2)
+        try:
+            migrate_empty_catalog(engine)
+        except MigrationError as exc:
+            log.error("%s", exc)
+            sys.exit(2)
+        except sqlalchemy.exc.SQLAlchemyError:
+            log.error("Database schema migration failed. Check database permissions and locks.")
+            sys.exit(2)
     log.debug("Binding metadata to the engine...")
     database.TableDeclarativeBase.metadata.bind = engine
     log.debug("Creating all missing tables...")

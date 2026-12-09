@@ -105,12 +105,14 @@ The same key is required to restore an encrypted database.
 
 ### Upgrade an empty catalog in place
 
-Pause the worker. If the legacy catalog and order-item tables are empty, keep the same
-`DB_ENGINE` and run `uv run --frozen --extra postgres python migrate_catalog.py --empty-catalog-in-place`
-with `PRODUCT_ENCRYPTION_KEY` set. The script verifies that the catalog is physically empty,
-including soft-deleted products, before replacing the legacy columns. User records, wallet
-balances, transactions, and other data stay in the same database. Deploy the encryption-enabled
-worker after the migration succeeds.
+Keep the same `DB_ENGINE` and deploy with `PRODUCT_ENCRYPTION_KEY` set. During startup, Greed
+upgrades an empty legacy catalog before polling Telegram. It checks for existing rows,
+including soft-deleted products, and leaves user records, wallet balances, and transactions
+in place. If the check finds rows, use the separate database migration below.
+
+For a manual upgrade, pause the worker and run
+`uv run --frozen --extra postgres python migrate_catalog.py --empty-catalog-in-place`
+with the same environment variables.
 
 ### Move an existing shop with products
 
