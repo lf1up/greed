@@ -216,6 +216,9 @@ menu_edit_admins = "🏵 Изменить менеджеров"
 # Menu: language
 menu_language = "🇷🇺 Язык"
 
+menu_contact_manager = "👤 Связаться с менеджером"
+contact_manager_prompt = "Нажмите кнопку ниже, чтобы открыть чат с менеджером магазина."
+
 # Emoji: unprocessed order
 emoji_not_processed = "*️⃣"
 

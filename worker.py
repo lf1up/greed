@@ -444,6 +444,7 @@ class Worker(threading.Thread):
         """Function called from the run method when the user is not an administrator.
         Normal bot actions should be placed here."""
         log.debug("Displaying __user_menu")
+        manager = self.cfg["Telegram"].get("manager_username")
         # Loop used to returning to the menu after executing a command
         while True:
             # Create a keyboard with the user main menu
@@ -453,20 +454,16 @@ class Worker(threading.Thread):
                         [telegram.KeyboardButton(self.loc.get("menu_language"))],
                         [telegram.KeyboardButton(self.loc.get("menu_help")),
                          telegram.KeyboardButton(self.loc.get("menu_bot_info"))]]
+            contact_label = self.loc.get("menu_contact_manager") if manager else None
+            if contact_label:
+                keyboard.append([telegram.KeyboardButton(contact_label)])
             # Send the previously created keyboard to the user (ensuring it can be clicked only 1 time)
             self.bot.send_message(self.chat.id,
                                   self.loc.get("conversation_open_user_menu",
                                                credit=self.Price(self.user.credit)),
                                   reply_markup=telegram.ReplyKeyboardMarkup(keyboard, one_time_keyboard=True))
             # Wait for a reply from the user
-            selection = self.__wait_for_specific_message([
-                self.loc.get("menu_order"),
-                self.loc.get("menu_order_status"),
-                self.loc.get("menu_add_credit"),
-                self.loc.get("menu_language"),
-                self.loc.get("menu_help"),
-                self.loc.get("menu_bot_info"),
-            ])
+            selection = self.__wait_for_specific_message([button.text for row in keyboard for button in row])
             # After the user reply, update the user data
             self.update_user()
             # If the user has selected the Order option...
@@ -493,6 +490,10 @@ class Worker(threading.Thread):
             elif selection == self.loc.get("menu_help"):
                 # Go to the Help menu
                 self.__help_menu()
+            elif contact_label and selection == contact_label:
+                contact = telegram.InlineKeyboardButton(f"@{manager}", url=f"https://t.me/{manager}")
+                self.bot.send_message(self.chat.id, self.loc.get("contact_manager_prompt"),
+                                      reply_markup=telegram.InlineKeyboardMarkup([[contact]]))
 
     def __order_menu(self):
         """User menu to order products from the shop."""

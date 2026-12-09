@@ -80,6 +80,9 @@ menu_csv = "📄 .csv"
 menu_edit_admins = "🏵 Խմբագրել կառավարիչների ցանկը"
 menu_language = "🌐 Լեզու"
 
+menu_contact_manager = "👤 Կապվել կառավարչի հետ"
+contact_manager_prompt = "Սեղմեք կոճակը՝ խանութի կառավարչի հետ Telegram-ում զրույց բացելու համար։"
+
 emoji_not_processed = "*️⃣"
 emoji_completed = "✅"
 emoji_refunded = "✴️"

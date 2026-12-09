@@ -1,5 +1,6 @@
 import logging
 import os, sys
+import re
 import threading
 
 import sqlalchemy
@@ -84,6 +85,12 @@ def main():
         log.error("CRYPTO_TOPUP_ADDRESS must be a valid TRON Base58Check receiving address.")
         sys.exit(2)
     user_cfg["Payments"]["crypto_topup_address"] = address
+
+    manager = os.getenv("TELEGRAM_MANAGER_USERNAME", "").strip()
+    if manager and not re.fullmatch(r"@?[A-Za-z0-9_]+", manager):
+        log.error("TELEGRAM_MANAGER_USERNAME must be a Telegram username, optionally prefixed with @.")
+        sys.exit(2)
+    user_cfg["Telegram"]["manager_username"] = manager.lstrip("@")
 
     # Finish logging setup
     logging.root.setLevel(user_cfg["Logging"]["level"])

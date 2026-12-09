@@ -221,6 +221,9 @@ menu_edit_admins = "🏵 Edit Managers"
 # Menu: language
 menu_language = "🇬🇧 Language"
 
+menu_contact_manager = "👤 Contact manager"
+contact_manager_prompt = "Tap below to open a Telegram chat with the shop manager."
+
 # Emoji: unprocessed order
 emoji_not_processed = "*️⃣"
 

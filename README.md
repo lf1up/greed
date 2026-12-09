@@ -46,6 +46,12 @@ Enter strings directly, lists as JSON arrays, and booleans as `true`/`false` or 
 Existing config files remain the base for overrides. A fully qualified `GREED__...` variable
 takes precedence over its short alias, which takes precedence over the file value.
 
+## Manager contact
+
+To show **Contact manager** at the bottom of the customer menu, set the runtime variable
+`TELEGRAM_MANAGER_USERNAME` to the manager’s public Telegram username, such as
+`@your_manager`. Customers can open a direct chat from the button.
+
 ## Manual USDT top-ups
 
 Set the runtime environment variable `CRYPTO_TOPUP_ADDRESS` to your public TRON receiving
