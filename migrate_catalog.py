@@ -1,4 +1,4 @@
-"""Enable an encrypted catalog by copying a legacy shop or upgrading an empty catalog."""
+"""Upgrade a legacy catalog in place or copy it into a separate encrypted database."""
 
 import argparse
 import os
@@ -15,7 +15,7 @@ class MigrationError(RuntimeError):
     pass
 
 
-def _legacy_rows(connection, metadata, table_names):
+def _legacy_rows(connection, metadata, table_names, *, in_place=False):
     areas = defaultdict(list)
     for name in ("product_locations", "additional_product_locations"):
         if name in table_names:
@@ -24,16 +24,25 @@ def _legacy_rows(connection, metadata, table_names):
                 areas[row["product_id"]].append([row["city"], row["district"]])
 
     products = Table("products", metadata, autoload_with=connection)
-    for row in connection.execute(select(products).execution_options(stream_results=True)).mappings():
+    if in_place:
+        # Finish each read before updating the same table, including on SQLite.
+        product_ids = connection.execute(select(products.c.id)).scalars().all()
+        rows = (connection.execute(select(products).where(products.c.id == product_id)).mappings().one()
+                for product_id in product_ids)
+    else:
+        rows = connection.execute(select(products).execution_options(stream_results=True)).mappings()
+    for row in rows:
         product_id = row["id"]
         details = {key: row[key] for key in ("name", "description", "price", "deleted")}
-        details["areas"] = sorted(areas.get(product_id, []))
+        details["areas"] = sorted(areas.pop(product_id, []))
         image = row["image"]
         yield {
             "id": product_id,
             "encrypted_details": encrypt_details(product_id, details),
             "encrypted_image": encrypt(product_id, b"image", bytes(image)) if image is not None else None,
         }
+    if areas:
+        raise MigrationError("The legacy schema contains location records without a corresponding row.")
 
 
 def _copy_rows(connection, table, rows, *, batch_size=100):
@@ -96,7 +105,11 @@ def migrate(source, target):
 
 
 def migrate_empty_catalog(engine):
-    """Change only the legacy catalog schema if no catalog rows exist."""
+    migrate_catalog_in_place(engine, require_empty=True)
+
+
+def migrate_catalog_in_place(engine, *, require_empty=False):
+    """Encrypt the legacy catalog without changing product IDs or order references."""
     catalog_cipher()
     legacy_columns = ("name", "description", "price", "image", "deleted")
     location_tables = ("product_locations", "additional_product_locations")
@@ -126,13 +139,31 @@ def migrate_empty_catalog(engine):
         if dialect == "postgresql" and existing_locations:
             connection.exec_driver_sql(f"LOCK TABLE {', '.join(existing_locations)} IN ACCESS EXCLUSIVE MODE")
 
-        for table in ("products", *existing_locations, "orderitems"):
-            if table in names and connection.exec_driver_sql(f"SELECT 1 FROM {table} LIMIT 1").first() is not None:
-                raise MigrationError("The catalog or order items contain rows. Use the separate database migration.")
+        if require_empty:
+            for table in ("products", *existing_locations, "orderitems"):
+                if table in names and connection.exec_driver_sql(f"SELECT 1 FROM {table} LIMIT 1").first() is not None:
+                    raise MigrationError("The catalog or order items contain rows. Use the separate database migration.")
 
         binary_type = LargeBinary().compile(dialect=connection.dialect)
-        connection.exec_driver_sql(f"ALTER TABLE products ADD COLUMN encrypted_details {binary_type} NOT NULL")
+        # SQLite requires a default for a new NOT NULL column on a populated table.
+        # All existing rows are filled and checked before this transaction commits.
+        constraint = " NOT NULL DEFAULT X''" if dialect == "sqlite" else ""
+        connection.exec_driver_sql(f"ALTER TABLE products ADD COLUMN encrypted_details {binary_type}{constraint}")
         connection.exec_driver_sql(f"ALTER TABLE products ADD COLUMN encrypted_image {binary_type}")
+
+        products = Product.__table__
+        rows = _legacy_rows(connection, MetaData(), names, in_place=True)
+        for row in rows:
+            product_id = row.pop("id")
+            predicate = products.c.id == product_id
+            connection.execute(products.update().where(predicate).values(**row))
+            saved = connection.execute(select(products.c.encrypted_details, products.c.encrypted_image)
+                                       .where(predicate)).mappings().one()
+            if any((bytes(value) if value is not None else None) != row[field] for field, value in saved.items()):
+                raise MigrationError("Could not verify the encrypted database contents.")
+        if dialect == "postgresql":
+            connection.exec_driver_sql("ALTER TABLE products ALTER COLUMN encrypted_details SET NOT NULL")
+
         for column in legacy_columns:
             connection.exec_driver_sql(f"ALTER TABLE products DROP COLUMN {column}")
         for table in reversed(existing_locations):

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from sqlalchemy import Boolean, Column, Integer, LargeBinary, MetaData, String, Table, create_engine, inspect, select
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, LargeBinary, MetaData, String, Table, create_engine, event, inspect, select
 from sqlalchemy.orm import Session
 from telegram.error import BadRequest
 
@@ -17,7 +17,7 @@ import database as db
 import duckbot
 from localization import Localization
 from locations import Area
-from migrate_catalog import MigrationError, migrate, migrate_empty_catalog
+from migrate_catalog import MigrationError, migrate, migrate_catalog_in_place, migrate_empty_catalog
 from nuconfig import NuConfig
 from worker import Worker
 
@@ -96,18 +96,20 @@ class CatalogEncryptionTests(unittest.TestCase):
         products = Table("products", legacy, Column("id", Integer, primary_key=True),
                          Column("name", String), Column("description", String), Column("price", Integer),
                          Column("deleted", Boolean, nullable=False), Column("image", LargeBinary))
-        primary = Table("product_locations", legacy, Column("product_id", Integer, primary_key=True),
+        primary = Table("product_locations", legacy,
+                        Column("product_id", Integer, ForeignKey("products.id"), primary_key=True),
                         Column("city", String), Column("district", String))
-        additional = Table("additional_product_locations", legacy, Column("product_id", Integer, primary_key=True),
+        additional = Table("additional_product_locations", legacy,
+                           Column("product_id", Integer, ForeignKey("product_locations.product_id"), primary_key=True),
                            Column("city", String), Column("district", String))
         legacy.create_all(source)
         return source, legacy, products, primary, additional
 
-    def test_migration_copies_history_without_plain_catalog_columns(self):
+    def legacy_order(self, *, deleted=False):
         source, legacy, products, primary, additional = self.legacy_database()
         with source.begin() as connection:
             connection.execute(products.insert(), {"id": 20, "name": "Legacy name", "description": "Legacy text",
-                                                   "price": 700, "image": b"Legacy image", "deleted": False})
+                                                   "price": 700, "image": b"Legacy image", "deleted": deleted})
             connection.execute(primary.insert(), {"product_id": 20, "city": "Yerevan", "district": "Kentron"})
             connection.execute(additional.insert(), {"product_id": 20, "city": "Gyumri", "district": "Centre"})
             connection.execute(legacy.tables["users"].insert(),
@@ -118,6 +120,10 @@ class CatalogEncryptionTests(unittest.TestCase):
             connection.execute(legacy.tables["transactions"].insert(),
                                {"transaction_id": 50, "order_id": 30, "user_id": 10, "value": -700})
 
+        return source, products
+
+    def test_migration_copies_history_without_plain_catalog_columns(self):
+        source, products = self.legacy_order()
         migrate(source, self.engine)
         self.assertNotIn("product_locations", inspect(self.engine).get_table_names())
         self.assertNotIn("additional_product_locations", inspect(self.engine).get_table_names())
@@ -190,7 +196,7 @@ class CatalogEncryptionTests(unittest.TestCase):
             pass
 
         with patch.dict(os.environ, env), patch("core.duckbot.factory") as factory, \
-                patch("core.migrate_empty_catalog", wraps=migrate_empty_catalog) as migration:
+                patch("core.migrate_catalog_in_place", wraps=migrate_catalog_in_place) as migration:
             factory.return_value.return_value.get_updates.side_effect = PollingStarted
             for _ in range(2):
                 with self.assertRaises(PollingStarted):
@@ -203,20 +209,57 @@ class CatalogEncryptionTests(unittest.TestCase):
             self.assertEqual(session.get(db.User, 10).credit, 700)
             self.assertEqual(session.query(db.Transaction).one().value, 700)
 
-    def test_startup_preserves_legacy_catalog_rows_and_exits(self):
-        source, _, products, _, _ = self.legacy_database()
-        with source.begin() as connection:
-            connection.execute(products.insert(), {"name": "Deleted product", "deleted": True})
+    def test_startup_encrypts_legacy_catalog_and_preserves_order_history(self):
+        source, _ = self.legacy_order(deleted=True)
         env = {"DB_ENGINE": str(source.url), "TELEGRAM_BOT_TOKEN": "test-token",
                "CONFIG_PATH": str(self.directory / "missing.toml")}
-        with patch.dict(os.environ, env), patch("core.duckbot.factory") as factory:
-            with self.assertLogs("core", level="ERROR") as logs, self.assertRaises(SystemExit) as stop:
-                core.main()
-            self.assertEqual(stop.exception.code, 2)
-            self.assertNotIn("Deleted product", " ".join(logs.output))
-            factory.assert_not_called()
+
+        class PollingStarted(Exception):
+            pass
+
+        with patch.dict(os.environ, env), patch("core.duckbot.factory") as factory, \
+                patch("core.migrate_catalog_in_place", wraps=migrate_catalog_in_place) as migration:
+            factory.return_value.return_value.get_updates.side_effect = PollingStarted
+            for _ in range(2):
+                with self.assertRaises(PollingStarted):
+                    core.main()
+            migration.assert_called_once()
+
+        inspector = inspect(source)
+        self.assertEqual({column["name"] for column in inspector.get_columns("products")},
+                         {"id", "encrypted_details", "encrypted_image"})
+        self.assertNotIn("product_locations", inspector.get_table_names())
+        self.assertNotIn("additional_product_locations", inspector.get_table_names())
+        with Session(source) as session:
+            order = session.get(db.Order, 30)
+            item = order.items[0]
+            self.assertEqual((item.item_id, item.product_id, item.product.name), (40, 20, "Legacy name"))
+            self.assertEqual(item.product.description, "Legacy text")
+            self.assertEqual(item.product.price, 700)
+            self.assertTrue(item.product.read_details()["deleted"])
+            self.assertEqual(item.product.get_areas(), {Area("Yerevan", "Kentron"), Area("Gyumri", "Centre")})
+            self.assertEqual(catalog_crypto.decrypt(20, b"image", item.product._image), b"Legacy image")
+            self.assertEqual(order.transaction.value, -700)
+            self.assertEqual(session.get(db.User, 10).credit, 700)
+
+    def test_populated_in_place_migration_rolls_back_if_schema_change_fails(self):
+        source, products = self.legacy_order()
+
+        def block_schema_change(conn, cursor, statement, params, context, executemany):
+            if statement.startswith("ALTER TABLE products DROP COLUMN"):
+                raise RuntimeError("Simulated schema failure")
+
+        event.listen(source, "before_cursor_execute", block_schema_change)
+        try:
+            with self.assertRaisesRegex(RuntimeError, "Simulated schema failure"):
+                migrate_catalog_in_place(source)
+        finally:
+            event.remove(source, "before_cursor_execute", block_schema_change)
         with source.connect() as connection:
-            self.assertEqual(connection.execute(select(products.c.name)).scalar_one(), "Deleted product")
+            self.assertEqual(connection.execute(select(products.c.name)).scalar_one(), "Legacy name")
+        inspector = inspect(source)
+        self.assertIn("product_locations", inspector.get_table_names())
+        self.assertNotIn("encrypted_details", {column["name"] for column in inspector.get_columns("products")})
 
     def test_startup_requires_key_and_rejects_wrong_key_before_polling(self):
         db.TableDeclarativeBase.metadata.create_all(self.engine)

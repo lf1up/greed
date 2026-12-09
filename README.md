@@ -103,14 +103,15 @@ encoding of a randomly generated 32-byte key. For example, generate it locally w
 `openssl rand -base64 32` and store a backup of the key separately from the database.
 The same key is required to restore an encrypted database.
 
-### Upgrade an empty catalog in place
+### Upgrade the catalog in place
 
-Keep the same `DB_ENGINE` and deploy with `PRODUCT_ENCRYPTION_KEY` set. During startup, Greed
-upgrades an empty legacy catalog before polling Telegram. It checks for existing rows,
-including soft-deleted products, and leaves user records, wallet balances, and transactions
-in place. If the check finds rows, use the separate database migration below.
+Keep the same `DB_ENGINE` and deploy with `PRODUCT_ENCRYPTION_KEY` set. Startup encrypts
+the legacy catalog, verifies the new ciphertext, and replaces the old columns in one
+transaction. Product IDs, order items, user records, wallet balances, and transactions
+stay in the same database. Previous database versions, backups, and transaction logs
+can still contain plaintext written before the upgrade.
 
-For a manual upgrade, pause the worker and run
+For a manual upgrade of an empty catalog, pause the worker and run
 `uv run --frozen --extra postgres python migrate_catalog.py --empty-catalog-in-place`
 with the same environment variables.
 

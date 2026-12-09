@@ -13,7 +13,7 @@ import duckbot
 import localization
 import nuconfig
 import worker
-from migrate_catalog import MigrationError, migrate_empty_catalog
+from migrate_catalog import MigrationError, migrate_catalog_in_place
 from utils import normalize_tron_address, valid_tron_address
 
 try:
@@ -129,7 +129,7 @@ def main():
         or inspector.has_table("additional_product_locations")
     ):
         try:
-            migrate_empty_catalog(engine)
+            migrate_catalog_in_place(engine)
         except MigrationError as exc:
             log.error("%s", exc)
             sys.exit(2)
