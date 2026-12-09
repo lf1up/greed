@@ -76,6 +76,7 @@ conversation_open_admin_menu = "您是这家店的💼 <b>经理</b>\n" \
 
 # Conversation: select a payment method
 conversation_payment_method = "您想如何向您的钱包充值？"
+error_no_topup_methods = "暂无法充值余额。"
 
 # Conversation: select a product to edit
 conversation_admin_select_product = "✏️ 您要编辑什么产品？"
@@ -144,6 +145,7 @@ menu_bot_info = "ℹ️ 关于机器人"
 
 # User menu: cash
 menu_cash = "💵 用现金"
+menu_crypto = "🪙 用加密货币"
 
 # User menu: credit card
 menu_credit_card = "💳 用信用卡"

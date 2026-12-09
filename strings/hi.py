@@ -74,6 +74,7 @@ conversation_open_admin_menu = "आप इस दुकान के 💼 <b>प
 
 # Conversation: select a payment method
 conversation_payment_method = "आप अपने वॉलेट में फंड कैसे जोड़ना चाहेंगे?"
+error_no_topup_methods = "अभी बैलेंस टॉप-अप उपलब्ध नहीं है।"
 
 # Conversation: select a product to edit
 conversation_admin_select_product = "✏️ आप कौनसा उत्पाद संपादित करना चाहेंगे?"
@@ -136,6 +137,7 @@ menu_bot_info = "ℹ️ बॉट जानकारी"
 
 # User menu: cash
 menu_cash = "💵 नकद से"
+menu_crypto = "🪙 क्रिप्टो से"
 
 # User menu: credit card
 menu_credit_card = "💳 क्रेडिट कार्ड से"

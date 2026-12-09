@@ -750,6 +750,7 @@ class Worker(threading.Thread):
         log.debug("Displaying __add_credit_menu")
         cash = self.loc.get("menu_cash")
         card = self.loc.get("menu_credit_card")
+        crypto = self.loc.get("menu_crypto")
         address = self.__crypto_topup_address()
         methods = []
         if self.cfg["Payments"]["Cash"]["enable_pay_with_cash"]:
@@ -757,7 +758,10 @@ class Worker(threading.Thread):
         if self.cfg["Payments"]["CreditCard"]["credit_card_token"]:
             methods.append(card)
         if address:
-            methods.append("USDT (TRC-20)")
+            methods.append(crypto)
+        if not methods:
+            self.bot.send_message(self.chat.id, self.loc.get("error_no_topup_methods"))
+            return
         methods.append(self.loc.get("menu_cancel"))
 
         keyboard = [[telegram.KeyboardButton(method)] for method in methods]
@@ -769,7 +773,7 @@ class Worker(threading.Thread):
                                   self.loc.get("payment_cash", user_cash_id=self.user.identifiable_str()))
         elif selection == card:
             self.__add_credit_cc()
-        elif selection == "USDT (TRC-20)":
+        elif selection == crypto:
             address = self.__crypto_topup_address()
             self.bot.send_message(self.chat.id, self.loc.get("payment_usdt", address=address,
                                                              user_id=self.user.user_id))

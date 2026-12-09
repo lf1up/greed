@@ -68,8 +68,7 @@ def main():
     address = os.getenv("CRYPTO_TOPUP_ADDRESS", "").strip()
     if env_token and os.path.samefile(config_path, template_path):
         user_cfg["Payments"]["CreditCard"]["credit_card_token"] = ""
-        if address:
-            user_cfg["Payments"]["Cash"]["enable_pay_with_cash"] = False
+        user_cfg["Payments"]["Cash"]["enable_pay_with_cash"] = False
 
     try:
         user_cfg.apply_environment(template_cfg, os.environ)

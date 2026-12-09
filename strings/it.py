@@ -78,6 +78,7 @@ conversation_open_admin_menu = "Sei un 💼 <b>Gestore</b> di questo negozio!\n"
 
 # Conversation: select a payment method
 conversation_payment_method = "Come vuoi aggiungere fondi al tuo portafoglio?"
+error_no_topup_methods = "Al momento non puoi ricaricare il saldo."
 
 # Conversation: select a product to edit
 conversation_admin_select_product = "✏️ Che prodotto vuoi modificare?"
@@ -144,6 +145,7 @@ menu_bot_info = "ℹ️ Info sul bot"
 
 # User menu: cash
 menu_cash = "💵 In contanti"
+menu_crypto = "🪙 In criptovaluta"
 
 # User menu: credit card
 menu_credit_card = "💳 Con una carta di credito"

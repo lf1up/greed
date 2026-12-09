@@ -74,6 +74,7 @@ conversation_open_admin_menu = "אתה המנהל של החנות הזו <b>Mana
 
 # Conversation: select a payment method
 conversation_payment_method = "?איך תרצה לטעון כסף לחשבונך"
+error_no_topup_methods = "טעינת היתרה אינה זמינה כרגע."
 
 # Conversation: select a product to edit
 conversation_admin_select_product = "✏️ איזה מוצרים תרצה לערוך"
@@ -139,6 +140,7 @@ menu_bot_info = "ℹ ️מידע על הבוט"
 
 # User menu: cash
 menu_cash = "💵 במזומן"
+menu_crypto = "🪙 בקריפטו"
 
 # User menu: credit card
 menu_credit_card = "💳 בכרטיס אשראי"

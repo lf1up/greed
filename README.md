@@ -27,9 +27,9 @@ For a USDT-only shop, set these worker variables at runtime.
 | `CRYPTO_TOPUP_ADDRESS` | Your public USDT receiving address on TRON (TRC-20). |
 
 When a bot token is supplied and the config file is absent, Greed uses its bundled template
-in memory. You can leave `CONFIG_PATH` unset. In this mode card payments start disabled,
-a configured USDT address hides the cash button, and manual manager credits remain enabled.
-Set `TELEGRAM_PAYMENT_PROVIDER_TOKEN` to enable card invoices.
+in memory. You can leave `CONFIG_PATH` unset. In this mode manual manager credits are
+enabled by default. Set `GREED__PAYMENTS__CASH__ENABLE_PAY_WITH_CASH=true` to offer cash
+payments or `TELEGRAM_PAYMENT_PROVIDER_TOKEN` to offer card invoices.
 
 Every setting in [the config template](config/template_config.toml) can be overridden
 using `GREED__SECTION__KEY`, with another double underscore for each nested table.
@@ -49,9 +49,9 @@ takes precedence over its short alias, which takes precedence over the file valu
 ## Manual USDT top-ups
 
 Set the runtime environment variable `CRYPTO_TOPUP_ADDRESS` to your public TRON receiving
-address and restart Greed. **Add Credit → USDT (TRC-20)** shows the same address to every
-customer. Leaving the variable empty hides the option. Greed validates the address checksum
-at startup. Confirm that the address belongs to your wallet before sharing it.
+address and restart Greed, or save it in **Admin → Shop settings → USDT receiving address**.
+**Add Credit → With crypto** appears when an address is configured and shows the USDT
+(TRC-20) instructions. Confirm that the address belongs to your wallet before sharing it.
 
 Agree on the amount in shop currency and how to identify each deposit before the customer pays.
 Verify the confirmed USDT transfer on TRON and its association with the customer. A public

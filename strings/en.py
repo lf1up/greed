@@ -77,6 +77,7 @@ conversation_open_admin_menu = "You are a 💼 <b>Manager</b> of this store!\n" 
 
 # Conversation: select a payment method
 conversation_payment_method = "How do you want to add funds to your wallet?"
+error_no_topup_methods = "Wallet top-ups are currently unavailable."
 
 # Conversation: select a product to edit
 conversation_admin_select_product = "✏️ What product do you want to edit?"
@@ -143,6 +144,7 @@ menu_bot_info = "ℹ️ Bot info"
 
 # User menu: cash
 menu_cash = "💵 With cash"
+menu_crypto = "🪙 With crypto"
 
 # User menu: credit card
 menu_credit_card = "💳 By credit card"

@@ -74,6 +74,7 @@ conversation_open_admin_menu = "Ви є 💼 <b>Менеджером</b> цьо�
 
 # Conversation: select a payment method
 conversation_payment_method = "Як би Ви хотіли поповнити гаманець?"
+error_no_topup_methods = "Поповнення балансу наразі недоступне."
 
 # Conversation: select a product to edit
 conversation_admin_select_product = "✏️ Який продукт потрібно редагувати?"
@@ -139,6 +140,7 @@ menu_bot_info = "ℹ️ Інформація про бот"
 
 # User menu: cash
 menu_cash = "💵 Готівкою"
+menu_crypto = "🪙 Криптовалютою"
 
 # User menu: credit card
 menu_credit_card = "💳 Кредитною картою"
