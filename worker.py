@@ -17,6 +17,7 @@ import telegram
 import database as db
 import localization
 import nuconfig
+from utils import valid_tron_address
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ class Worker(threading.Thread):
         self.chat: telegram.Chat = chat
         self.telegram_user: telegram.User = telegram_user
         self.cfg = cfg
+        self.engine = engine
         self.loc = None
         # Open a new database session
         log.debug(f"Opening new database session for {self.name}")
@@ -170,7 +172,8 @@ class Worker(threading.Thread):
             # Check if there are other registered users: if there aren't any, the first user will be owner of the bot
             will_be_owner = (self.session.query(db.Admin).first() is None)
             # Create the new record
-            self.user = db.User(w=self)
+            shop_language = db.ShopSetting.get_language(self.engine, self.cfg)
+            self.user = db.User(w=self, shop_language=shop_language)
             # Add the new record to the db
             self.session.add(self.user)
             # If the will be owner flag is set
@@ -747,7 +750,7 @@ class Worker(threading.Thread):
         log.debug("Displaying __add_credit_menu")
         cash = self.loc.get("menu_cash")
         card = self.loc.get("menu_credit_card")
-        address = self.cfg["Payments"].get("crypto_topup_address")
+        address = self.__crypto_topup_address()
         methods = []
         if self.cfg["Payments"]["Cash"]["enable_pay_with_cash"]:
             methods.append(cash)
@@ -766,9 +769,14 @@ class Worker(threading.Thread):
                                   self.loc.get("payment_cash", user_cash_id=self.user.identifiable_str()))
         elif selection == card:
             self.__add_credit_cc()
-        elif address and selection == "USDT (TRC-20)":
+        elif selection == "USDT (TRC-20)":
+            address = self.__crypto_topup_address()
             self.bot.send_message(self.chat.id, self.loc.get("payment_usdt", address=address,
                                                              user_id=self.user.user_id))
+
+    def __crypto_topup_address(self):
+        return db.ShopSetting.get_value(self.engine, "crypto_topup_address",
+                                        self.cfg["Payments"].get("crypto_topup_address", ""))
 
     def __add_credit_cc(self):
         """Add money to the wallet through a credit card payment."""
@@ -903,6 +911,7 @@ class Worker(threading.Thread):
                 keyboard.append([self.loc.get("menu_transactions"), self.loc.get("menu_csv")])
             if self.admin.is_owner:
                 keyboard.append([self.loc.get("menu_edit_admins")])
+                keyboard.append([self.loc.get("menu_shop_settings")])
             keyboard.append([self.loc.get("menu_user_mode")])
             # Send the previously created keyboard to the user (ensuring it can be clicked only 1 time)
             self.bot.send_message(self.chat.id, self.loc.get("conversation_open_admin_menu"),
@@ -914,7 +923,8 @@ class Worker(threading.Thread):
                                                           self.loc.get("menu_edit_credit"),
                                                           self.loc.get("menu_transactions"),
                                                           self.loc.get("menu_csv"),
-                                                          self.loc.get("menu_edit_admins")])
+                                                          self.loc.get("menu_edit_admins"),
+                                                          self.loc.get("menu_shop_settings")])
             # If the user has selected the Products option and has the privileges to perform the action...
             if selection == self.loc.get("menu_products") and self.admin.edit_products:
                 # Open the products menu
@@ -937,6 +947,8 @@ class Worker(threading.Thread):
             elif selection == self.loc.get("menu_edit_admins") and self.admin.is_owner:
                 # Open the edit admin menu
                 self.__add_admin()
+            elif selection == self.loc.get("menu_shop_settings") and self.admin.is_owner:
+                self.__shop_settings_menu()
             # If the user has selected the Transactions option and has the privileges to perform the action...
             elif selection == self.loc.get("menu_transactions") and self.admin.create_transactions:
                 # Open the transaction pages
@@ -945,6 +957,54 @@ class Worker(threading.Thread):
             elif selection == self.loc.get("menu_csv") and self.admin.create_transactions:
                 # Generate the .csv file
                 self.__transactions_file()
+
+    def __shop_settings_menu(self):
+        language_option = self.loc.get("menu_shop_language")
+        address_option = self.loc.get("menu_shop_usdt_address")
+        cancel = self.loc.get("menu_cancel")
+        options = [language_option, address_option, cancel]
+        keyboard = telegram.ReplyKeyboardMarkup([[option] for option in options], one_time_keyboard=True)
+        self.bot.send_message(self.chat.id, self.loc.get("menu_shop_settings"), reply_markup=keyboard)
+        selection = self.__wait_for_specific_message(options, cancellable=True)
+        if selection == language_option:
+            self.__change_shop_language()
+        elif selection == address_option:
+            self.__change_shop_usdt_address()
+
+    def __change_shop_language(self):
+        current = db.ShopSetting.get_language(self.engine, self.cfg) or self.cfg["Language"]["default_language"]
+        current_label = localization.LANGUAGE_LABELS.get(current, current)
+        prompt = self.loc.get("shop_language_prompt", language=escape(current_label))
+        language = self.__choose_language(prompt)
+        if language is not None:
+            db.ShopSetting.set_value(self.engine, "default_language", language)
+            self.bot.send_message(self.chat.id, self.loc.get("shop_language_saved",
+                                                             language=localization.LANGUAGE_LABELS[language]))
+
+    def __change_shop_usdt_address(self):
+        cancel = self.loc.get("menu_cancel")
+        cancel_keyboard = telegram.ReplyKeyboardMarkup([[cancel]], one_time_keyboard=True)
+        current_address = escape(self.__crypto_topup_address() or "—")
+        self.bot.send_message(self.chat.id, self.loc.get("shop_usdt_address_prompt", address=current_address),
+                              reply_markup=cancel_keyboard)
+
+        while True:
+            response = self.__wait_for_regex(r"(.+)", cancellable=True)
+            if isinstance(response, CancelSignal) or response == cancel:
+                return
+            address = response.strip()
+            if valid_tron_address(address):
+                break
+            self.bot.send_message(self.chat.id, self.loc.get("shop_usdt_address_invalid"),
+                                  reply_markup=cancel_keyboard)
+
+        yes = self.loc.get("emoji_yes")
+        keyboard = telegram.ReplyKeyboardMarkup([[yes, cancel]], one_time_keyboard=True)
+        self.bot.send_message(self.chat.id, self.loc.get("shop_usdt_address_confirm", address=address),
+                              reply_markup=keyboard)
+        if self.__wait_for_specific_message([yes, cancel], cancellable=True) == yes:
+            db.ShopSetting.set_value(self.engine, "crypto_topup_address", address)
+            self.bot.send_message(self.chat.id, self.loc.get("shop_usdt_address_saved", address=address))
 
     def __products_menu(self):
         """Display the admin menu to select a product to edit."""
@@ -1451,66 +1511,31 @@ class Worker(threading.Thread):
                 break
         self.session.commit()
 
+    def __choose_language(self, prompt):
+        options = {
+            label: code for code, label in localization.LANGUAGE_LABELS.items()
+            if code in self.cfg["Language"]["enabled_languages"]
+        }
+        cancel = self.loc.get("menu_cancel")
+        choices = [*options, cancel]
+        keyboard = telegram.ReplyKeyboardMarkup([[choice] for choice in choices], one_time_keyboard=True)
+        self.bot.send_message(self.chat.id, prompt, reply_markup=keyboard)
+        return options.get(self.__wait_for_specific_message(choices, cancellable=True))
+
     def __language_menu(self):
-        """Select a language."""
-        log.debug("Displaying __language_menu")
-        keyboard = []
-        options: Dict[str, str] = {}
-        # https://en.wikipedia.org/wiki/List_of_language_names
-        if "it" in self.cfg["Language"]["enabled_languages"]:
-            lang = "🇮🇹 Italiano"
-            keyboard.append([telegram.KeyboardButton(lang)])
-            options[lang] = "it"
-        if "en" in self.cfg["Language"]["enabled_languages"]:
-            lang = "🇬🇧 English"
-            keyboard.append([telegram.KeyboardButton(lang)])
-            options[lang] = "en"
-        if "ru" in self.cfg["Language"]["enabled_languages"]:
-            lang = "🇷🇺 Русский"
-            keyboard.append([telegram.KeyboardButton(lang)])
-            options[lang] = "ru"
-        if "uk" in self.cfg["Language"]["enabled_languages"]:
-            lang = "🇺🇦 Українська"
-            keyboard.append([telegram.KeyboardButton(lang)])
-            options[lang] = "uk"
-        if "zh_cn" in self.cfg["Language"]["enabled_languages"]:
-            lang = "🇨🇳 简体中文"
-            keyboard.append([telegram.KeyboardButton(lang)])
-            options[lang] = "zh_cn"
-        if "he" in self.cfg["Language"]["enabled_languages"]:
-            lang = "🇮🇱 עברית"
-            keyboard.append([telegram.KeyboardButton(lang)])
-            options[lang] = "he"
-        if "es_mx" in self.cfg["Language"]["enabled_languages"]:
-            lang = "🇲🇽 Español"
-            keyboard.append([telegram.KeyboardButton(lang)])
-            options[lang] = "es_mx"
-        if "pt_br" in self.cfg["Language"]["enabled_languages"]:
-            lang = "🇧🇷 Português"
-            keyboard.append([telegram.KeyboardButton(lang)])
-            options[lang] = "pt_br"
-        if "hi" in self.cfg["Language"]["enabled_languages"]:
-            lang = "🇮🇳 हिन्दी"
-            keyboard.append([telegram.KeyboardButton(lang)])
-            options[lang] = "hi"
-        # Send the previously created keyboard to the user (ensuring it can be clicked only 1 time)
-        self.bot.send_message(self.chat.id,
-                              self.loc.get("conversation_language_select"),
-                              reply_markup=telegram.ReplyKeyboardMarkup(keyboard, one_time_keyboard=True))
-        # Wait for an answer
-        response = self.__wait_for_specific_message(list(options.keys()))
-        # Set the language to the corresponding value
-        self.user.language = options[response]
-        # Commit the edit to the database
-        self.session.commit()
-        # Recreate the localization object
-        self.__create_localization()
+        """Select a language for the current user."""
+        language = self.__choose_language(self.loc.get("conversation_language_select"))
+        if language is not None:
+            self.user.language = language
+            self.session.commit()
+            self.__create_localization()
 
     def __create_localization(self):
         # Check if the user's language is enabled; if it isn't, change it to the default
         if self.user.language not in self.cfg["Language"]["enabled_languages"]:
             log.debug(f"User's language '{self.user.language}' is not enabled, changing it to the default")
-            self.user.language = self.cfg["Language"]["default_language"]
+            self.user.language = (db.ShopSetting.get_language(self.engine, self.cfg)
+                                  or self.cfg["Language"]["default_language"])
             self.session.commit()
         # Create a new Localization object
         self.loc = localization.Localization(

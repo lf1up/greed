@@ -438,3 +438,15 @@ error_user_does_not_exist = "⚠️  O usuário selecionado não existe."
 fatal_conversation_exception = "☢️ Oh no! Um <b>error</b> interrompeu esta conversa\n" \
                                "O erro foi relatado ao proprietário do bot para que ele pudesse corrigi-lo.\n" \
                                "Para reiniciar a conversa, envie o comando /start novamente."
+
+
+# Shop settings
+menu_shop_settings = "Configurações da loja"
+menu_shop_language = "Idioma da loja"
+menu_shop_usdt_address = "Endereço para receber USDT"
+shop_language_prompt = "Idioma atual da loja: {language}. Escolha o idioma padrão para novos clientes."
+shop_language_saved = "O idioma da loja agora é {language}."
+shop_usdt_address_prompt = "Endereço USDT atual: <code>{address}</code>\nEnvie o novo endereço público de recebimento na rede TRON."
+shop_usdt_address_invalid = "Informe um endereço TRON (TRC-20) válido."
+shop_usdt_address_confirm = "Usar <code>{address}</code> nas próximas instruções de recarga com USDT?"
+shop_usdt_address_saved = "O endereço para receber USDT foi atualizado para <code>{address}</code>."

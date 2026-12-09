@@ -435,3 +435,15 @@ error_user_does_not_exist = "⚠️  所选用户不存在."
 fatal_conversation_exception = "☢️ 啊啊啊啊! 一个 <b>error</b> 阻止了此对话\n" \
                                "该错误已报告给机器人所有者，以便他可以修复它\n" \
                                "如果要重新开始对话，请发送 /start"
+
+
+# Shop settings
+menu_shop_settings = "商店设置"
+menu_shop_language = "商店语言"
+menu_shop_usdt_address = "USDT 收款地址"
+shop_language_prompt = "当前商店语言：{language}。请选择新客户的默认语言。"
+shop_language_saved = "商店语言已更新为 {language}。"
+shop_usdt_address_prompt = "当前 USDT 地址：<code>{address}</code>\n请发送新的 TRON 公开收款地址。"
+shop_usdt_address_invalid = "请输入有效的 TRON（TRC-20）地址。"
+shop_usdt_address_confirm = "以后在 USDT 充值说明中显示 <code>{address}</code>？"
+shop_usdt_address_saved = "USDT 收款地址已更新为 <code>{address}</code>。"

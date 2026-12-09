@@ -432,3 +432,15 @@ error_user_does_not_exist = "⚠️  Такого користувача не і
 fatal_conversation_exception = "☢️ Ой лишенько! <b>Помилка</b> перервала нашу розмову\n" \
                                "Про помилку було повідомлено власника бота.\n" \
                                "Щоб почати розмову знову, надішліть команду /start."
+
+
+# Shop settings
+menu_shop_settings = "Налаштування магазину"
+menu_shop_language = "Мова магазину"
+menu_shop_usdt_address = "Адреса для отримання USDT"
+shop_language_prompt = "Поточна мова магазину: {language}. Виберіть мову за замовчуванням для нових покупців."
+shop_language_saved = "Мову магазину змінено на {language}."
+shop_usdt_address_prompt = "Поточна адреса USDT: <code>{address}</code>\nНадішліть нову публічну адресу в мережі TRON."
+shop_usdt_address_invalid = "Введіть дійсну адресу TRON (TRC-20)."
+shop_usdt_address_confirm = "Показувати <code>{address}</code> в нових інструкціях з поповнення USDT?"
+shop_usdt_address_saved = "Адресу для отримання USDT змінено на <code>{address}</code>."

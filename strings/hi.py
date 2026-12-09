@@ -419,3 +419,15 @@ error_user_does_not_exist = "⚠️  चयनित उपयोगकर्त
 fatal_conversation_exception = "☢️ अरे नहीं! एक <b>त्रुटि</b> ने इस बातचीत को बाधित किया\n" \
                                "त्रुटि बॉट मालिक को सूचित की गई है ताकि वह इसे ठीक कर सके।\n" \
                                "बातचीत पुनः प्रारंभ करने के लिए, बॉट को /start कमांड भेजें."
+
+
+# Shop settings
+menu_shop_settings = "दुकान की सेटिंग"
+menu_shop_language = "दुकान की भाषा"
+menu_shop_usdt_address = "USDT प्राप्त करने का पता"
+shop_language_prompt = "दुकान की वर्तमान भाषा: {language}। नए ग्राहकों के लिए डिफ़ॉल्ट भाषा चुनें।"
+shop_language_saved = "दुकान की भाषा अब {language} है।"
+shop_usdt_address_prompt = "वर्तमान USDT पता: <code>{address}</code>\nTRON नेटवर्क पर USDT प्राप्त करने का नया सार्वजनिक पता भेजें।"
+shop_usdt_address_invalid = "मान्य TRON (TRC-20) पता दर्ज करें।"
+shop_usdt_address_confirm = "आगामी USDT टॉप-अप निर्देशों में <code>{address}</code> दिखाएँ?"
+shop_usdt_address_saved = "USDT प्राप्त करने का पता <code>{address}</code> पर अपडेट हो गया है।"

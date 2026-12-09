@@ -7,6 +7,19 @@ from typing import *
 log = logging.getLogger(__name__)
 
 
+LANGUAGE_LABELS = {
+    "it": "🇮🇹 Italiano",
+    "en": "🇬🇧 English",
+    "ru": "🇷🇺 Русский",
+    "uk": "🇺🇦 Українська",
+    "zh_cn": "🇨🇳 简体中文",
+    "he": "🇮🇱 עברית",
+    "es_mx": "🇲🇽 Español",
+    "pt_br": "🇧🇷 Português",
+    "hi": "🇮🇳 हिन्दी",
+}
+
+
 class IgnoreDict(dict):
     """A dictionary that if passed to format_map, ignores the missing replacement fields."""
 

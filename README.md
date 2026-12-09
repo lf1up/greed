@@ -60,6 +60,18 @@ transaction hash alone does not identify the payer. An authorized manager can th
 transaction notes and check previous credits to avoid applying it twice.
 This flow uses the existing `Payments.Cash.enable_create_transaction` setting for manual credits.
 
+## Shop settings
+
+The shop owner can open **Shop settings** from the Telegram admin menu.
+
+- **Shop language** sets the default for new customers. Existing customers keep their
+  saved language and can still change it in their own menu.
+- **USDT receiving address** accepts a public TRON address and asks for confirmation.
+  New top-up instructions show the saved address.
+
+Both settings are stored in the database and take precedence over the deployment defaults.
+Greed creates the settings table at startup. Use persistent PostgreSQL on App Platform.
+
 ## Screenshots
 
 ![](.media/screenshot-1.png)

@@ -124,10 +124,10 @@ def main():
         sys.exit(1)
     log.debug("Bot token is valid!")
 
-    # Finding default language
-    default_language = user_cfg["Language"]["default_language"]
-    # Creating localization object
-    default_loc = localization.Localization(language=default_language, fallback=default_language)
+    def default_message(key):
+        language = database.ShopSetting.get_language(engine, user_cfg) or user_cfg["Language"]["default_language"]
+        locale = localization.Localization(language=language, fallback=user_cfg["Language"]["fallback_language"])
+        return locale.get(key)
 
     # Create a dictionary linking the chat ids to the Worker objects
     # {"1234": <Worker>}
@@ -154,7 +154,7 @@ def main():
                 if update.message.chat.type != "private":
                     log.debug(f"Received a message from a non-private chat: {update.message.chat.id}")
                     # Notify the chat
-                    bot.send_message(update.message.chat.id, default_loc.get("error_nonprivate_chat"))
+                    bot.send_message(update.message.chat.id, default_message("error_nonprivate_chat"))
                     # Skip the update
                     continue
                 # If the message is a start command...
@@ -186,7 +186,7 @@ def main():
                 if receiving_worker is None:
                     log.debug(f"Received a message in a chat without worker: {update.message.chat.id}")
                     # Suggest that the user restarts the chat with /start
-                    bot.send_message(update.message.chat.id, default_loc.get("error_no_worker_for_chat"),
+                    bot.send_message(update.message.chat.id, default_message("error_no_worker_for_chat"),
                                      reply_markup=telegram.ReplyKeyboardRemove())
                     # Skip the update
                     continue
@@ -194,7 +194,7 @@ def main():
                 if not receiving_worker.is_ready():
                     log.debug(f"Received a message in a chat where the worker wasn't ready yet: {update.message.chat.id}")
                     # Suggest that the user restarts the chat with /start
-                    bot.send_message(update.message.chat.id, default_loc.get("error_worker_not_ready"),
+                    bot.send_message(update.message.chat.id, default_message("error_worker_not_ready"),
                                      reply_markup=telegram.ReplyKeyboardRemove())
                     # Skip the update
                     continue
@@ -216,7 +216,7 @@ def main():
                     log.debug(
                         f"Received a callback query in a chat without worker: {update.callback_query.from_user.id}")
                     # Suggest that the user restarts the chat with /start
-                    bot.send_message(update.callback_query.from_user.id, default_loc.get("error_no_worker_for_chat"))
+                    bot.send_message(update.callback_query.from_user.id, default_message("error_no_worker_for_chat"))
                     # Skip the update
                     continue
                 # Check if the pressed inline key is a cancel button
@@ -242,7 +242,7 @@ def main():
                     try:
                         bot.answer_pre_checkout_query(update.pre_checkout_query.id,
                                                       ok=False,
-                                                      error_message=default_loc.get("error_invoice_expired"))
+                                                      error_message=default_message("error_invoice_expired"))
                     except telegram.error.BadRequest:
                         log.error("pre-checkout query expired before an answer could be sent!")
                     # Go to the next update

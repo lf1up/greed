@@ -3,7 +3,8 @@ import typing
 
 import requests
 import telegram
-from sqlalchemy import Column, ForeignKey, UniqueConstraint
+from sqlalchemy import Column, ForeignKey, UniqueConstraint, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import Integer, BigInteger, String, Text, LargeBinary, DateTime, Boolean
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship, backref
@@ -36,7 +37,7 @@ class User(TableDeclarativeBase):
     # Extra table parameters
     __tablename__ = "users"
 
-    def __init__(self, w: "worker.Worker", **kwargs):
+    def __init__(self, w: "worker.Worker", shop_language: str = None, **kwargs):
         # Initialize the super
         super().__init__(**kwargs)
         # Get the data from telegram
@@ -44,10 +45,8 @@ class User(TableDeclarativeBase):
         self.first_name = w.telegram_user.first_name
         self.last_name = w.telegram_user.last_name
         self.username = w.telegram_user.username
-        if w.telegram_user.language_code:
-            self.language = w.telegram_user.language_code
-        else:
-            self.language = w.cfg["Language"]["default_language"]
+        self.language = (shop_language or w.telegram_user.language_code
+                         or w.cfg["Language"]["default_language"])
         # The starting wallet value is 0
         self.credit = 0
 
@@ -85,6 +84,43 @@ class User(TableDeclarativeBase):
 
     def __repr__(self):
         return f"<User {self.mention()} having {self.credit} credit>"
+
+
+class ShopSetting(TableDeclarativeBase):
+    """Persistent overrides for settings edited by the shop owner."""
+
+    __tablename__ = "shop_settings"
+
+    name = Column(String, primary_key=True)
+    value = Column(String, nullable=False)
+
+    @classmethod
+    def get_value(cls, engine, name, default=None):
+        with engine.connect() as connection:
+            value = connection.execute(select(cls.value).where(cls.name == name)).scalar_one_or_none()
+        return default if value is None else value
+
+    @classmethod
+    def set_value(cls, engine, name, value):
+        table = cls.__table__
+        update = table.update().where(table.c.name == name).values(value=value)
+        with engine.begin() as connection:
+            if connection.execute(update).rowcount:
+                return
+            try:
+                with connection.begin_nested():
+                    connection.execute(table.insert().values(name=name, value=value))
+            except IntegrityError:
+                # A concurrent writer may have created this setting after our update.
+                if not connection.execute(update).rowcount:
+                    raise
+
+    @classmethod
+    def get_language(cls, engine, config):
+        language = cls.get_value(engine, "default_language")
+        if language in config["Language"]["enabled_languages"]:
+            return language
+        return None
 
 
 class Product(TableDeclarativeBase):

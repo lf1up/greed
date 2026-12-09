@@ -430,3 +430,15 @@ error_user_does_not_exist = "⚠️  משתמש כזה לא קיים"
 fatal_conversation_exception = "☢️ באג גרם לקריסה An <b>error</b> הו לא\n" \
                                "הבאג דווח למנהל כדי שיוכל לטפל בבעיות אלה בעתיד\n" \
                                "/start על מנת לחדש את השיחה עם הבוט, אנא לחץ על"
+
+
+# Shop settings
+menu_shop_settings = "הגדרות החנות"
+menu_shop_language = "שפת החנות"
+menu_shop_usdt_address = "כתובת לקבלת USDT"
+shop_language_prompt = "שפת החנות הנוכחית: {language}. יש לבחור שפת ברירת מחדל ללקוחות חדשים."
+shop_language_saved = "שפת החנות עודכנה ל־{language}."
+shop_usdt_address_prompt = "כתובת USDT נוכחית: <code>{address}</code>\nיש לשלוח את כתובת הקבלה הציבורית החדשה ברשת TRON."
+shop_usdt_address_invalid = "יש להזין כתובת TRON (TRC-20) תקינה."
+shop_usdt_address_confirm = "להציג את <code>{address}</code> בהוראות הטעינה הבאות ב־USDT?"
+shop_usdt_address_saved = "הכתובת לקבלת USDT עודכנה ל־<code>{address}</code>."
