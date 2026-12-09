@@ -446,7 +446,6 @@ class Worker(threading.Thread):
         Normal bot actions should be placed here."""
         log.debug("Displaying __user_menu")
         manager = self.cfg["Telegram"].get("manager_username")
-        returning_to_menu = False
         # Loop used to returning to the menu after executing a command
         while True:
             # Create a keyboard with the user main menu
@@ -463,13 +462,10 @@ class Worker(threading.Thread):
                 keyboard.append([telegram.KeyboardButton(contact_label)])
             # Send the previously created keyboard to the user (ensuring it can be clicked only 1 time)
             message = self.loc.get("conversation_open_user_menu", credit=self.Price(self.user.credit))
-            if returning_to_menu:
-                message = self.__with_manager_contact(message)
-            self.bot.send_message(self.chat.id, message,
+            self.bot.send_message(self.chat.id, self.__with_manager_contact(message),
                                   reply_markup=telegram.ReplyKeyboardMarkup(keyboard, one_time_keyboard=True))
             # Wait for a reply from the user
             selection = self.__wait_for_specific_message([button.text for row in keyboard for button in row])
-            returning_to_menu = True
             # After the user reply, update the user data
             self.update_user()
             if selection == area_button:
