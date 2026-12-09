@@ -48,7 +48,7 @@ takes precedence over its short alias, which takes precedence over the file valu
 
 ## Manager contact
 
-To show **Contact manager** at the bottom of the customer menu, set the runtime variable
+To show **Manager** next to **Add funds**, set the runtime variable
 `TELEGRAM_MANAGER_USERNAME` to the manager’s public Telegram username, such as
 `@your_manager`. Customers can open a direct chat from the button.
 

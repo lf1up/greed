@@ -80,7 +80,7 @@ menu_csv = "📄 .csv"
 menu_edit_admins = "🏵 Խմբագրել կառավարիչների ցանկը"
 menu_language = "🌐 Լեզու"
 
-menu_contact_manager = "👤 Կապվել կառավարչի հետ"
+menu_contact_manager = "👤 Կառավարիչ"
 contact_manager_prompt = "Սեղմեք կոճակը՝ խանութի կառավարչի հետ Telegram-ում զրույց բացելու համար։"
 manager_contact = "👤 Կապվել կառավարչի հետ՝ {contact}"
 

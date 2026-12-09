@@ -216,7 +216,7 @@ menu_edit_admins = "🏵 Изменить менеджеров"
 # Menu: language
 menu_language = "🇷🇺 Язык"
 
-menu_contact_manager = "👤 Связаться с менеджером"
+menu_contact_manager = "👤 Менеджер"
 contact_manager_prompt = "Нажмите кнопку ниже, чтобы открыть чат с менеджером магазина."
 manager_contact = "👤 Связаться с менеджером: {contact}"
 

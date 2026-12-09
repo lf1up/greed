@@ -449,14 +449,15 @@ class Worker(threading.Thread):
             area = self.__customer_area()
             area_button = (self.loc.get("menu_your_area", city=area.city) if area
                            else self.loc.get("menu_choose_location"))
-            keyboard = [[telegram.KeyboardButton(area_button)],
-                        [telegram.KeyboardButton(self.loc.get("menu_order"))],
-                        [telegram.KeyboardButton(self.loc.get("menu_order_status"))],
-                        [telegram.KeyboardButton(self.loc.get("menu_add_credit"))],
-                        [telegram.KeyboardButton(self.loc.get("menu_language"))]]
+            funds_row = [telegram.KeyboardButton(self.loc.get("menu_add_credit"))]
             contact_label = self.loc.get("menu_contact_manager") if manager else None
             if contact_label:
-                keyboard.append([telegram.KeyboardButton(contact_label)])
+                funds_row.append(telegram.KeyboardButton(contact_label))
+            keyboard = [[telegram.KeyboardButton(area_button)],
+                        [telegram.KeyboardButton(self.loc.get("menu_order")),
+                         telegram.KeyboardButton(self.loc.get("menu_order_status"))],
+                        funds_row,
+                        [telegram.KeyboardButton(self.loc.get("menu_language"))]]
             # Send the previously created keyboard to the user (ensuring it can be clicked only 1 time)
             message = self.loc.get("conversation_open_user_menu", credit=self.Price(self.user.credit))
             self.bot.send_message(self.chat.id, self.__with_manager_contact(message),

@@ -221,7 +221,7 @@ menu_edit_admins = "🏵 Edit Managers"
 # Menu: language
 menu_language = "🇬🇧 Language"
 
-menu_contact_manager = "👤 Contact manager"
+menu_contact_manager = "👤 Manager"
 contact_manager_prompt = "Tap below to open a Telegram chat with the shop manager."
 manager_contact = "👤 Contact manager: {contact}"
 
