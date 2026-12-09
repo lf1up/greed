@@ -2,14 +2,14 @@ import logging
 import typing
 from html import escape
 
-import requests
 import telegram
 from sqlalchemy import Column, ForeignKey, UniqueConstraint, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import Integer, BigInteger, String, Text, LargeBinary, DateTime, Boolean
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import relationship, backref
+from sqlalchemy.orm import relationship, backref, deferred
 
+import catalog_crypto
 import utils
 from locations import Area
 
@@ -134,23 +134,6 @@ class CustomerLocation(TableDeclarativeBase):
     district = Column(String, nullable=False)
 
 
-class ProductLocation(TableDeclarativeBase):
-    __tablename__ = "product_locations"
-
-    product_id = Column(Integer, ForeignKey("products.id"), primary_key=True)
-    city = Column(String, nullable=False)
-    district = Column(String, nullable=False)
-    additional_areas = relationship("AdditionalProductLocation", cascade="all, delete-orphan")
-
-
-class AdditionalProductLocation(TableDeclarativeBase):
-    __tablename__ = "additional_product_locations"
-
-    product_id = Column(Integer, ForeignKey("product_locations.product_id"), primary_key=True)
-    city = Column(String, primary_key=True)
-    district = Column(String, primary_key=True)
-
-
 class OrderLocation(TableDeclarativeBase):
     __tablename__ = "order_locations"
 
@@ -162,59 +145,66 @@ class OrderLocation(TableDeclarativeBase):
 class Product(TableDeclarativeBase):
     """A purchasable product."""
 
-    # Product id
-    id = Column(Integer, primary_key=True)
-    # Product name
-    name = Column(String)
-    # Product description
-    description = Column(Text)
-    # Product price, if null product is not for sale
-    price = Column(Integer)
-    # Image data
-    image = Column(LargeBinary)
-    # Product has been deleted
-    deleted = Column(Boolean, nullable=False)
-
-    # Extra table parameters
     __tablename__ = "products"
-    location = relationship("ProductLocation", uselist=False, cascade="all, delete-orphan")
+
+    id = Column(Integer, primary_key=True)
+    _details = Column("encrypted_details", LargeBinary, nullable=False)
+    _image = deferred(Column("encrypted_image", LargeBinary))
 
     @classmethod
-    def available_in(cls, area: Area):
-        return (
-            cls.deleted.is_(False),
-            cls.price.is_not(None),
-            ~cls.location.has() | cls.location.has(
-                ((ProductLocation.city == area.city) & (ProductLocation.district == area.district))
-                | ProductLocation.additional_areas.any(city=area.city, district=area.district)
-            ),
-        )
+    def create(cls, session, *, name, description, price, areas):
+        # Allocate the existing numeric ID inside this transaction so every
+        # ciphertext is authenticated against its product and field.
+        product = cls(_details=b"")
+        session.add(product)
+        session.flush()
+        product._details = catalog_crypto.encrypt_details(product.id, {
+            "name": name,
+            "description": description,
+            "price": price,
+            "deleted": False,
+            "areas": sorted(areas),
+        })
+        return product
+
+    def read_details(self):
+        return catalog_crypto.decrypt_details(self.id, self._details)
+
+    def update_details(self, **changes):
+        details = self.read_details()
+        details.update(changes)
+        self._details = catalog_crypto.encrypt_details(self.id, details)
+
+    @property
+    def name(self):
+        return self.read_details()["name"]
+
+    @property
+    def description(self):
+        return self.read_details()["description"]
+
+    @property
+    def price(self):
+        return self.read_details()["price"]
+
+    @property
+    def has_image(self):
+        return self._image is not None
+
+    @classmethod
+    def active(cls, session):
+        return [product for product in session.query(cls) if not product.read_details()["deleted"]]
+
+    def is_available_in(self, area: Area):
+        details = self.read_details()
+        return (not details["deleted"] and details["price"] is not None
+                and (not details["areas"] or list(area) in details["areas"]))
 
     def get_areas(self):
-        if self.location is None:
-            return set()
-        return {Area(location.city, location.district)
-                for location in [self.location, *self.location.additional_areas]}
+        return {Area(*area) for area in self.read_details()["areas"]}
 
     def set_areas(self, areas):
-        if not areas:
-            self.location = None
-            return
-
-        # Retain the original single-location row so existing restrictions stay valid.
-        primary = Area(self.location.city, self.location.district) if self.location else None
-        if primary not in areas:
-            primary = min(areas)
-        if self.location is None:
-            self.location = ProductLocation(city=primary.city, district=primary.district)
-        else:
-            self.location.city, self.location.district = primary
-        previous = {Area(location.city, location.district): location
-                    for location in self.location.additional_areas}
-        self.location.additional_areas = [
-            previous.get(area) or AdditionalProductLocation(city=area.city, district=area.district)
-            for area in sorted(areas - {primary})
-        ]
+        self.update_details(areas=sorted(areas))
 
     @classmethod
     def lock_for_update(cls, session, product_ids):
@@ -225,8 +215,6 @@ class Product(TableDeclarativeBase):
                 connection.exec_driver_sql("BEGIN IMMEDIATE")
         else:
             session.query(cls.id).filter(cls.id.in_(product_ids)).order_by(cls.id).with_for_update().all()
-
-    # No __init__ is needed, the default one is sufficient
 
     def text(self, w: "worker.Worker", *, style: str = "full", cart_qty: int = None):
         """Return the product details formatted with Telegram HTML. The image is omitted."""
@@ -244,24 +232,17 @@ class Product(TableDeclarativeBase):
         else:
             raise ValueError("style is not an accepted value")
 
-    def __repr__(self):
-        return f"<Product {self.name}>"
-
     def send_as_message(self, w: "worker.Worker", chat_id: int) -> dict:
         """Send a message containing the product data."""
-        if self.image is None:
-            msg = w.bot.send_message(chat_id, self.text(w))
+        if self.has_image:
+            photo = catalog_crypto.decrypt(self.id, b"image", self._image)
+            msg = w.bot.send_photo(chat_id, photo, caption=self.text(w))
         else:
-            msg = w.bot.send_photo(chat_id, self.image, caption=self.text(w))
+            msg = w.bot.send_message(chat_id, self.text(w))
         return msg.to_dict()
 
-    def set_image(self, file: telegram.File):
-        """Download an image from Telegram and store it in the image column.
-        This is a slow blocking function. Try to avoid calling it directly, use a thread if possible."""
-        # Download the photo through a get request
-        r = requests.get(file.file_path)
-        # Store the photo in the database record
-        self.image = r.content
+    def set_image(self, photo: bytes):
+        self._image = catalog_crypto.encrypt(self.id, b"image", photo)
 
 
 class Transaction(TableDeclarativeBase):

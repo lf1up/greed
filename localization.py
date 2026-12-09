@@ -49,11 +49,9 @@ class Localization:
 
     def get(self, key: str, **kwargs) -> str:
         try:
-            log.debug(f"Getting localized string with key {key}")
             string = self.module.__getattribute__(key)
         except AttributeError:
             if self.fallback_module:
-                log.warning(f"Missing localized string with key {key}, using default")
                 string = self.fallback_module.__getattribute__(key)
             else:
                 raise

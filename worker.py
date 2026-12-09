@@ -5,7 +5,6 @@ import logging
 import queue as queuem
 import re
 import threading
-import traceback
 import uuid
 from html import escape
 from typing import *
@@ -213,15 +212,14 @@ class Worker(threading.Thread):
                 self.session.commit()
                 # Open the admin menu
                 self.__admin_menu()
-        except Exception as e:
+        except Exception:
             # Try to notify the user of the exception
             # noinspection PyBroadException
             try:
                 self.bot.send_message(self.chat.id, self.loc.get("fatal_conversation_exception"))
-            except Exception as ne:
-                log.error(f"Failed to notify the user of a conversation exception: {ne}")
-            log.error(f"Exception in {self}: {e}")
-            traceback.print_exception(*sys.exc_info())
+            except Exception:
+                pass
+            log.error("A conversation failed.")
 
     def is_ready(self):
         # Change this if more parameters are added!
@@ -366,7 +364,6 @@ class Worker(threading.Thread):
 
     def __wait_for_photo(self, cancellable: bool = False) -> Union[List[telegram.PhotoSize], CancelSignal]:
         """Continue getting updates until a photo is received, then return it."""
-        log.debug("Waiting for a photo...")
         while True:
             # Get the next update
             update = self.__receive_next_update()
@@ -528,12 +525,11 @@ class Worker(threading.Thread):
 
     def __order_menu(self):
         """User menu to order products from the shop."""
-        log.debug("Displaying __order_menu")
         area = self.__customer_area()
         if area is None:
             self.bot.send_message(self.chat.id, self.loc.get("error_location_required"))
             return
-        products = self.session.query(db.Product).filter(*db.Product.available_in(area)).all()
+        products = [product for product in db.Product.active(self.session) if product.is_available_in(area)]
         if not products:
             self.bot.send_message(self.chat.id, self.loc.get("error_no_products_in_area"))
             return
@@ -550,7 +546,7 @@ class Worker(threading.Thread):
                 [[telegram.InlineKeyboardButton(self.loc.get("menu_add_to_cart"), callback_data="cart_add")]]
             )
             # Edit the sent message and add the inline keyboard
-            if product.image is None:
+            if not product.has_image:
                 self.bot.edit_message_text(chat_id=self.chat.id,
                                            message_id=message['message_id'],
                                            text=product.text(w=self),
@@ -599,7 +595,7 @@ class Worker(threading.Thread):
                         [telegram.InlineKeyboardButton(self.loc.get("menu_done"), callback_data="cart_done")]
                     ])
                 # Edit both the product and the final message
-                if product.image is None:
+                if not product.has_image:
                     self.bot.edit_message_text(chat_id=self.chat.id,
                                                message_id=callback.message.message_id,
                                                text=product.text(w=self,
@@ -648,7 +644,7 @@ class Worker(threading.Thread):
                         break
                 final_inline_keyboard = telegram.InlineKeyboardMarkup(final_inline_list)
                 # Edit the product message
-                if product.image is None:
+                if not product.has_image:
                     self.bot.edit_message_text(chat_id=self.chat.id, message_id=callback.message.message_id,
                                                text=product.text(w=self,
                                                                  cart_qty=cart[callback.message.message_id][1]),
@@ -692,8 +688,8 @@ class Worker(threading.Thread):
         # Product edits take the same lock. Recheck the catalog after acquiring it
         # in case a manager changed the price or availability while the cart was open.
         db.Product.lock_for_update(self.session, items)
-        prices = dict(self.session.query(db.Product.id, db.Product.price)
-                      .filter(db.Product.id.in_(items), *db.Product.available_in(area)).all())
+        products = self.session.query(db.Product).filter(db.Product.id.in_(items)).populate_existing()
+        prices = {product.id: product.price for product in products if product.is_available_in(area)}
         if self.__customer_area(lock=True) != area or prices != {product_id: price for product_id, (_, price) in items.items()}:
             self.session.rollback()
             self.bot.send_message(self.chat.id, self.loc.get("error_cart_location_changed"))
@@ -758,7 +754,6 @@ class Worker(threading.Thread):
 
     def __order_status(self):
         """Display the status of the sent orders."""
-        log.debug("Displaying __order_status")
         if self.__customer_area() is None:
             self.bot.send_message(self.chat.id, self.loc.get("error_location_required"))
             return
@@ -1045,11 +1040,10 @@ class Worker(threading.Thread):
 
     def __products_menu(self):
         """Display the admin menu to select a product to edit."""
-        log.debug("Displaying __products_menu")
         # Get the products list from the db
-        products = self.session.query(db.Product).filter_by(deleted=False).all()
+        products = {product.name: product for product in db.Product.active(self.session)}
         # Create a list of product names
-        product_names = [product.name for product in products]
+        product_names = list(products)
         # Insert at the start of the list the add product option, the remove product option and the Cancel option
         product_names.insert(0, self.loc.get("menu_cancel"))
         product_names.insert(1, self.loc.get("menu_add_product"))
@@ -1062,7 +1056,7 @@ class Worker(threading.Thread):
         # Wait for a reply from the user
         selection = self.__wait_for_specific_message(product_names, cancellable=True)
         # If the user has selected the Cancel option...
-        if isinstance(selection, CancelSignal):
+        if isinstance(selection, CancelSignal) or selection == self.loc.get("menu_cancel"):
             # Exit the menu
             return
         # If the user has selected the Add Product option...
@@ -1076,7 +1070,7 @@ class Worker(threading.Thread):
         # If the user has selected a product
         else:
             # Find the selected product
-            product = self.session.query(db.Product).filter_by(name=selection, deleted=False).one()
+            product = products[selection]
             edit = self.loc.get("menu_edit_product")
             availability = self.loc.get("menu_product_availability")
             action = self.__location_option(self.loc.get("choose_product_action", name=escape(product.name)),
@@ -1131,9 +1125,8 @@ class Worker(threading.Thread):
 
         # Serialize updates to the product's availability with checkout.
         db.Product.lock_for_update(self.session, [product.id])
-        product = (self.session.query(db.Product).filter_by(id=product.id, deleted=False)
-                   .populate_existing().one_or_none())
-        if product is None:
+        product = self.session.get(db.Product, product.id, populate_existing=True)
+        if product is None or product.read_details()["deleted"]:
             self.session.rollback()
             self.bot.send_message(self.chat.id, self.loc.get("error_cart_location_changed"))
             return
@@ -1143,7 +1136,6 @@ class Worker(threading.Thread):
 
     def __edit_product_menu(self, product: Optional[db.Product] = None):
         """Add a product to the database or edit an existing one."""
-        log.debug("Displaying __edit_product_menu")
         # Create an inline keyboard with a single skip button
         cancel = telegram.InlineKeyboardMarkup([[telegram.InlineKeyboardButton(self.loc.get("menu_skip"),
                                                                                callback_data="cmd_cancel")]])
@@ -1158,9 +1150,9 @@ class Worker(threading.Thread):
             # Wait for an answer
             name = self.__wait_for_regex(r"(.*)", cancellable=bool(product))
             # Ensure a product with that name doesn't already exist
-            if (product and isinstance(name, CancelSignal)) or \
-                    self.session.query(db.Product).filter_by(name=name, deleted=False).one_or_none() in [None, product]:
-                # Exit the loop
+            if isinstance(name, CancelSignal) or not any(
+                existing.name == name and existing is not product for existing in db.Product.active(self.session)
+            ):
                 break
             self.bot.send_message(self.chat.id, self.loc.get("error_duplicate_name"))
         # Ask for the product description
@@ -1202,46 +1194,45 @@ class Worker(threading.Thread):
         self.bot.send_message(self.chat.id, self.loc.get("ask_product_image"), reply_markup=cancel)
         # Wait for an answer
         photo_list = self.__wait_for_photo(cancellable=True)
-        # If a new product is being added...
-        if not product:
-            areas = self.__choose_product_areas()
-            if isinstance(areas, CancelSignal):
-                return
-            product = db.Product(name=name, description=description, price=price, deleted=False)
-            product.set_areas(areas)
-            # Add the record to the database
-            self.session.add(product)
-        # If a product is being edited...
-        else:
-            # Edit the record with the new values
-            product.name = name if not isinstance(name, CancelSignal) else product.name
-            product.description = description if not isinstance(description, CancelSignal) else product.description
-            product.price = price if not isinstance(price, CancelSignal) else product.price
-        # If a photo has been sent...
+        areas = self.__choose_product_areas() if product is None else None
+        if isinstance(areas, CancelSignal):
+            return
+
+        photo = None
         if isinstance(photo_list, list):
-            # Find the largest photo id
-            largest_photo = photo_list[0]
-            for photo in photo_list[1:]:
-                if photo.width > largest_photo.width:
-                    largest_photo = photo
-            # Get the file object associated with the photo
+            largest_photo = max(photo_list, key=lambda photo: photo.width)
             photo_file = self.bot.get_file(largest_photo.file_id)
-            # Notify the user that the bot is downloading the image and might be inactive for a while
             self.bot.send_message(self.chat.id, self.loc.get("downloading_image"))
             self.bot.send_chat_action(self.chat.id, action="upload_photo")
-            # Set the image for that product
-            product.set_image(photo_file)
+            response = requests.get(photo_file.file_path, timeout=30)
+            response.raise_for_status()
+            photo = response.content
+
+        if product is None:
+            product = db.Product.create(self.session, name=name, description=description, price=price, areas=areas)
+        else:
+            db.Product.lock_for_update(self.session, [product.id])
+            product = self.session.get(db.Product, product.id, populate_existing=True)
+            if product is None or product.read_details()["deleted"]:
+                self.session.rollback()
+                self.bot.send_message(self.chat.id, self.loc.get("error_cart_location_changed"))
+                return
+            changes = {field: value for field, value in (("name", name), ("description", description), ("price", price))
+                       if not isinstance(value, CancelSignal)}
+            if changes:
+                product.update_details(**changes)
+        if photo is not None:
+            product.set_image(photo)
         # Commit the session changes
         self.session.commit()
         # Notify the user
         self.bot.send_message(self.chat.id, self.loc.get("success_product_edited"))
 
     def __delete_product_menu(self):
-        log.debug("Displaying __delete_product_menu")
         # Get the products list from the db
-        products = self.session.query(db.Product).filter_by(deleted=False).all()
+        products = {product.name: product for product in db.Product.active(self.session)}
         # Create a list of product names
-        product_names = [product.name for product in products]
+        product_names = list(products)
         # Insert at the start of the list the Cancel button
         product_names.insert(0, self.loc.get("menu_cancel"))
         # Create a keyboard using the product names
@@ -1251,14 +1242,16 @@ class Worker(threading.Thread):
                               reply_markup=telegram.ReplyKeyboardMarkup(keyboard, one_time_keyboard=True))
         # Wait for a reply from the user
         selection = self.__wait_for_specific_message(product_names, cancellable=True)
-        if isinstance(selection, CancelSignal):
+        if isinstance(selection, CancelSignal) or selection == self.loc.get("menu_cancel"):
             # Exit the menu
             return
         else:
             # Find the selected product
-            product = self.session.query(db.Product).filter_by(name=selection, deleted=False).one()
-            # "Delete" the product by setting the deleted flag to true
-            product.deleted = True
+            product = products[selection]
+            db.Product.lock_for_update(self.session, [product.id])
+            product = self.session.get(db.Product, product.id, populate_existing=True)
+            if product is not None:
+                product.update_details(deleted=True)
             self.session.commit()
             # Notify the user
             self.bot.send_message(self.chat.id, self.loc.get("success_product_deleted"))

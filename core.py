@@ -7,6 +7,7 @@ import sqlalchemy
 import sqlalchemy.ext.declarative as sed
 import telegram
 
+import catalog_crypto
 import database
 import duckbot
 import localization
@@ -103,8 +104,9 @@ def main():
     logging.root.addHandler(stream_handler)
     log.debug("Logging setup successfully!")
 
-    # Ignore most python-telegram-bot logs, as they are useless most of the time
-    logging.getLogger("telegram").setLevel("ERROR")
+    # Dependencies may include request bodies or response text in diagnostics.
+    for namespace in ("telegram", "urllib3", "requests", "sqlalchemy"):
+        logging.getLogger(namespace).setLevel(logging.CRITICAL + 1)
 
     db_engine = user_cfg["Database"]["engine"]
     if db_engine.startswith("postgres://"):
@@ -112,13 +114,36 @@ def main():
 
     # Create the database engine
     log.debug("Creating the sqlalchemy engine...")
-    engine = sqlalchemy.create_engine(db_engine)
+    try:
+        catalog_crypto.catalog_cipher()
+    except catalog_crypto.CatalogEncryptionError as exc:
+        log.error("%s", exc)
+        sys.exit(2)
+    engine = sqlalchemy.create_engine(db_engine, hide_parameters=True)
+    inspector = sqlalchemy.inspect(engine)
+    if inspector.has_table("products") and (
+        {column["name"] for column in inspector.get_columns("products")}
+        != set(database.Product.__table__.columns.keys())
+        or inspector.has_table("product_locations")
+        or inspector.has_table("additional_product_locations")
+    ):
+        log.error("The database schema must be migrated before startup.")
+        sys.exit(2)
     log.debug("Binding metadata to the engine...")
     database.TableDeclarativeBase.metadata.bind = engine
     log.debug("Creating all missing tables...")
     database.TableDeclarativeBase.metadata.create_all()
     log.debug("Preparing the tables through deferred reflection...")
     sed.DeferredReflection.prepare(engine)
+    products = database.Product.__table__
+    with engine.connect() as connection:
+        record = connection.execute(sqlalchemy.select(products.c.id, products.c.encrypted_details).limit(1)).first()
+    if record is not None:
+        try:
+            catalog_crypto.decrypt_details(record.id, record.encrypted_details)
+        except catalog_crypto.CatalogEncryptionError:
+            log.error("The configured key could not authenticate the existing database.")
+            sys.exit(2)
 
     # Create a bot instance
     bot = duckbot.factory(user_cfg)(request=telegram.utils.request.Request(user_cfg["Telegram"]["con_pool_size"]))
@@ -265,4 +290,8 @@ def main():
 
 # Run the main function only in the main process
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        logging.getLogger("core").error("The bot stopped unexpectedly.")
+        sys.exit(1)

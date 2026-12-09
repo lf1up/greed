@@ -1,13 +1,16 @@
+import base64
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 import database as db
+from catalog_crypto import catalog_cipher
 from localization import Localization
 from locations import Area, DISTRICTS
 from nuconfig import NuConfig
@@ -20,17 +23,17 @@ class LocationTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.engine = create_engine(f"sqlite:///{Path(directory.name) / 'shop.sqlite'}")
         self.addCleanup(self.engine.dispose)
-        metadata = db.TableDeclarativeBase.metadata
-        added_tables = {db.CustomerLocation.__table__, db.ProductLocation.__table__,
-                        db.OrderLocation.__table__, db.AdditionalProductLocation.__table__}
-        legacy_tables = [table for table in metadata.sorted_tables if table not in added_tables]
-        metadata.create_all(self.engine, tables=legacy_tables)
-        with self.engine.begin() as conn:
-            conn.execute(db.User.__table__.insert(), {"user_id": 10, "first_name": "Customer", "language": "en", "credit": 1000})
-            conn.execute(db.Product.__table__.insert(), {"id": 1, "name": "Universal", "description": "Global", "price": 100, "deleted": False})
-            conn.execute(db.Transaction.__table__.insert(), {"user_id": 10, "value": 1000})
-        metadata.create_all(self.engine)
-        self.assertTrue({table.name for table in added_tables} <= set(inspect(self.engine).get_table_names()))
+        env = patch.dict(os.environ, {"PRODUCT_ENCRYPTION_KEY": base64.urlsafe_b64encode(bytes(32)).decode()})
+        env.start()
+        self.addCleanup(env.stop)
+        catalog_cipher.cache_clear()
+        self.addCleanup(catalog_cipher.cache_clear)
+        db.TableDeclarativeBase.metadata.create_all(self.engine)
+        with Session(self.engine) as session:
+            session.execute(db.User.__table__.insert(), {"user_id": 10, "first_name": "Customer", "language": "en", "credit": 1000})
+            db.Product.create(session, name="Universal", description="Global", price=100, areas=set())
+            session.add(db.Transaction(user_id=10, value=1000))
+            session.commit()
         with Path("config/template_config.toml").open(encoding="utf-8") as file:
             config = NuConfig(file)
         config["Payments"]["CreditCard"]["credit_card_token"] = ""
@@ -88,7 +91,7 @@ class LocationTests(unittest.TestCase):
     def test_product_availability_uses_city_and_district(self):
         loc = self.worker.loc.get
         with Session(self.engine) as previous_version:
-            previous_version.add(db.ProductLocation(product_id=1, city="Gyumri", district="Centre"))
+            previous_version.get(db.Product, 1).set_areas({Area("Gyumri", "Centre")})
             previous_version.commit()
         self.choose(["Vanadzor", "Centre"])
         self.worker._Worker__change_customer_area()
@@ -117,8 +120,7 @@ class LocationTests(unittest.TestCase):
 
         self.choose(["Universal", loc("menu_product_availability"), loc("menu_all_areas")])
         self.worker._Worker__products_menu()
-        self.assertIsNone(self.worker.session.get(db.ProductLocation, 1))
-        self.assertEqual(self.worker.session.query(db.AdditionalProductLocation).count(), 0)
+        self.assertEqual(self.worker.session.get(db.Product, 1).get_areas(), set())
         self.choose(["Vanadzor", "Centre"])
         self.worker._Worker__change_customer_area()
         self.assertIn("<b>Universal</b>", self.render_catalog()[0])
@@ -133,7 +135,7 @@ class LocationTests(unittest.TestCase):
         self.worker._Worker__products_menu()
 
         with Session(self.engine) as session:
-            product = session.query(db.Product).filter_by(name="Local").one()
+            product = next(product for product in db.Product.active(session) if product.name == "Local")
             self.assertEqual(product.get_areas(),
                              {Area("Hrazdan", "Jrarat"), Area("Hrazdan", "Mikro District"), Area("Yerevan", "Kentron")})
             self.assertEqual(product.price, 200)
@@ -144,8 +146,8 @@ class LocationTests(unittest.TestCase):
         self.worker._Worker__wait_for_regex = Mock(side_effect=["Wide", "All locations", "2.00"])
         self.worker._Worker__wait_for_photo = Mock(return_value=CancelSignal())
         self.worker._Worker__products_menu()
-        product = self.worker.session.query(db.Product).filter_by(name="Wide").one()
-        self.assertIsNone(product.location)
+        product = next(product for product in db.Product.active(self.worker.session) if product.name == "Wide")
+        self.assertEqual(product.get_areas(), set())
 
     def test_checkout_ignores_callbacks_from_old_catalogs(self):
         self.choose(["Yerevan", "Kentron"])
@@ -173,7 +175,7 @@ class LocationTests(unittest.TestCase):
         self.worker._Worker__change_customer_area()
         product = self.worker.session.get(db.Product, 1)
         with Session(self.engine) as other:
-            other.add(db.ProductLocation(product_id=1, city="Gyumri", district="Centre"))
+            other.get(db.Product, 1).set_areas({Area("Gyumri", "Centre")})
             other.commit()
 
         self.worker._Worker__checkout_cart(area, {1: [product, 2]}, "")

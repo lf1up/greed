@@ -90,6 +90,32 @@ or select one or more districts across cities. Use **Cities** to switch cities a
 **Save locations** to apply the selections. Greed creates the location tables at startup and
 preserves existing product restrictions and order histories.
 
+## Catalog encryption
+
+Greed encrypts product names, descriptions, prices, images, availability, and deletion
+status before sending them to the database. The database retains product IDs for order
+references. Wallet balances, transaction totals, order records, and other shop data use
+their existing schema. Greed filters the decrypted catalog in memory and suppresses raw
+request and exception details in server logs.
+
+Set `PRODUCT_ENCRYPTION_KEY` as an encrypted runtime variable. Its value is a base64
+encoding of a randomly generated 32-byte key. For example, generate it locally with
+`openssl rand -base64 32` and store a backup of the key separately from the database.
+The same key is required to restore an encrypted database.
+
+### Move an existing shop
+
+Pause the old worker before the copy and keep it paused through the cutover. Prepare an
+empty destination database. With the same encryption key configured, run
+`uv run --frozen --extra postgres python migrate_catalog.py`. Set
+`PRODUCT_SOURCE_DB_ENGINE` to the old database URL and `DB_ENGINE` to the new URL.
+The script copies Greed data to the destination and encrypts catalog values before
+inserting them. It leaves the source database intact and refuses a populated destination.
+
+After verifying the copied data, deploy the encryption-enabled worker against the new
+database. The old database, snapshots, and backups taken before cutover can still
+contain plaintext. Handle their retention separately.
+
 ## Screenshots
 
 ![](.media/screenshot-1.png)
