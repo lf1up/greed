@@ -1,10 +1,11 @@
-"""Copy a legacy shop into a separate database with an encrypted catalog."""
+"""Enable an encrypted catalog by copying a legacy shop or upgrading an empty catalog."""
 
+import argparse
 import os
 import sys
 from collections import defaultdict
 
-from sqlalchemy import MetaData, Table, create_engine, func, inspect, select, text
+from sqlalchemy import LargeBinary, MetaData, Table, create_engine, func, inspect, select, text
 
 from catalog_crypto import catalog_cipher, encrypt, encrypt_details
 from database import Product, TableDeclarativeBase
@@ -94,6 +95,50 @@ def migrate(source, target):
             _reset_sequence(destination, table)
 
 
+def migrate_empty_catalog(engine):
+    """Change only the legacy catalog schema if no catalog rows exist."""
+    catalog_cipher()
+    legacy_columns = ("name", "description", "price", "image", "deleted")
+    location_tables = ("product_locations", "additional_product_locations")
+    with engine.begin() as connection:
+        dialect = connection.dialect.name
+        if dialect == "sqlite":
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        elif dialect == "postgresql":
+            connection.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
+        else:
+            raise MigrationError("The in-place migration supports PostgreSQL and SQLite.")
+
+        if not inspect(connection).has_table("products"):
+            raise MigrationError("The existing database must contain the Greed catalog table.")
+        if dialect == "postgresql":
+            connection.exec_driver_sql("LOCK TABLE products IN ACCESS EXCLUSIVE MODE")
+
+        inspector = inspect(connection)
+        names = set(inspector.get_table_names())
+        columns = {column["name"] for column in inspector.get_columns("products")}
+        existing_locations = [name for name in location_tables if name in names]
+        if columns == set(Product.__table__.columns.keys()) and not existing_locations:
+            return
+        if columns != {"id", *legacy_columns}:
+            raise MigrationError("The existing catalog schema does not match the expected legacy schema.")
+
+        if dialect == "postgresql" and existing_locations:
+            connection.exec_driver_sql(f"LOCK TABLE {', '.join(existing_locations)} IN ACCESS EXCLUSIVE MODE")
+
+        for table in ("products", *existing_locations, "orderitems"):
+            if table in names and connection.exec_driver_sql(f"SELECT 1 FROM {table} LIMIT 1").first() is not None:
+                raise MigrationError("The catalog or order items contain rows. Use the separate database migration.")
+
+        binary_type = LargeBinary().compile(dialect=connection.dialect)
+        connection.exec_driver_sql(f"ALTER TABLE products ADD COLUMN encrypted_details {binary_type} NOT NULL")
+        connection.exec_driver_sql(f"ALTER TABLE products ADD COLUMN encrypted_image {binary_type}")
+        for column in legacy_columns:
+            connection.exec_driver_sql(f"ALTER TABLE products DROP COLUMN {column}")
+        for table in reversed(existing_locations):
+            connection.exec_driver_sql(f"DROP TABLE {table}")
+
+
 def _open_engine(url):
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
@@ -101,23 +146,29 @@ def _open_engine(url):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--empty-catalog-in-place", action="store_true",
+                        help="Update DB_ENGINE directly if its legacy catalog and order items are empty.")
+    args = parser.parse_args()
+
     source_url = os.environ.get("PRODUCT_SOURCE_DB_ENGINE")
     target_url = os.environ.get("DB_ENGINE")
-    if not source_url or not target_url:
-        print("Set PRODUCT_SOURCE_DB_ENGINE and DB_ENGINE before running the migration.", file=sys.stderr)
+    if not target_url or (not args.empty_catalog_in_place and not source_url):
+        print("Set DB_ENGINE. For a separate database copy, also set PRODUCT_SOURCE_DB_ENGINE.", file=sys.stderr)
         return 2
     try:
-        source = _open_engine(source_url)
         target = _open_engine(target_url)
-        migrate(source, target)
+        if args.empty_catalog_in_place:
+            migrate_empty_catalog(target)
+        else:
+            migrate(_open_engine(source_url), target)
     except MigrationError as exc:
         print(exc, file=sys.stderr)
         return 2
     except Exception:
-        print("Database copy failed. Check the source and destination connections, schema, and encryption key.",
-              file=sys.stderr)
+        print("Database migration failed. Check the database connections, schema, and encryption key.", file=sys.stderr)
         return 1
-    print("Database copy finished.")
+    print("Database migration finished.")
     return 0
 
 

@@ -103,7 +103,16 @@ encoding of a randomly generated 32-byte key. For example, generate it locally w
 `openssl rand -base64 32` and store a backup of the key separately from the database.
 The same key is required to restore an encrypted database.
 
-### Move an existing shop
+### Upgrade an empty catalog in place
+
+Pause the worker. If the legacy catalog and order-item tables are empty, keep the same
+`DB_ENGINE` and run `uv run --frozen --extra postgres python migrate_catalog.py --empty-catalog-in-place`
+with `PRODUCT_ENCRYPTION_KEY` set. The script verifies that the catalog is physically empty,
+including soft-deleted products, before replacing the legacy columns. User records, wallet
+balances, transactions, and other data stay in the same database. Deploy the encryption-enabled
+worker after the migration succeeds.
+
+### Move an existing shop with products
 
 Pause the old worker before the copy and keep it paused through the cutover. Prepare an
 empty destination database. With the same encryption key configured, run

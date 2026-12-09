@@ -17,7 +17,7 @@ import database as db
 import duckbot
 from localization import Localization
 from locations import Area
-from migrate_catalog import MigrationError, migrate
+from migrate_catalog import MigrationError, migrate, migrate_empty_catalog
 from nuconfig import NuConfig
 from worker import Worker
 
@@ -86,7 +86,7 @@ class CatalogEncryptionTests(unittest.TestCase):
             with self.assertRaises(catalog_crypto.CatalogEncryptionError):
                 catalog_crypto.decrypt(1, b"image", encrypted)
 
-    def test_migration_copies_history_without_plain_catalog_columns(self):
+    def legacy_database(self):
         source = create_engine(f"sqlite:///{self.directory / 'legacy.sqlite'}", hide_parameters=True)
         self.addCleanup(source.dispose)
         legacy = MetaData()
@@ -101,6 +101,10 @@ class CatalogEncryptionTests(unittest.TestCase):
         additional = Table("additional_product_locations", legacy, Column("product_id", Integer, primary_key=True),
                            Column("city", String), Column("district", String))
         legacy.create_all(source)
+        return source, legacy, products, primary, additional
+
+    def test_migration_copies_history_without_plain_catalog_columns(self):
+        source, legacy, products, primary, additional = self.legacy_database()
         with source.begin() as connection:
             connection.execute(products.insert(), {"id": 20, "name": "Legacy name", "description": "Legacy text",
                                                    "price": 700, "image": b"Legacy image", "deleted": False})
@@ -136,6 +140,41 @@ class CatalogEncryptionTests(unittest.TestCase):
             migrate(source, self.engine)
         with self.assertRaises(MigrationError):
             migrate(source, source)
+
+    def test_empty_catalog_upgrade_preserves_users_wallets_and_order_references(self):
+        source, legacy, _, _, _ = self.legacy_database()
+        with source.begin() as connection:
+            connection.execute(legacy.tables["users"].insert(),
+                               {"user_id": 10, "first_name": "Customer", "language": "en", "credit": 700})
+            connection.execute(legacy.tables["transactions"].insert(),
+                               {"user_id": 10, "value": 700})
+
+        migrate_empty_catalog(source)
+        migrate_empty_catalog(source)
+        inspector = inspect(source)
+        self.assertEqual({column["name"] for column in inspector.get_columns("products")},
+                         {"id", "encrypted_details", "encrypted_image"})
+        self.assertNotIn("product_locations", inspector.get_table_names())
+        self.assertNotIn("additional_product_locations", inspector.get_table_names())
+        self.assertTrue(any(key["referred_table"] == "products"
+                            for key in inspector.get_foreign_keys("orderitems")))
+        with Session(source) as session:
+            self.assertEqual(session.get(db.User, 10).credit, 700)
+            self.assertEqual(session.query(db.Transaction).one().value, 700)
+            product = db.Product.create(session, name="New encrypted name", description="", price=100, areas=set())
+            session.commit()
+            self.assertEqual(product.name, "New encrypted name")
+        self.assertNotIn(b"New encrypted name", (self.directory / "legacy.sqlite").read_bytes())
+
+    def test_empty_catalog_upgrade_refuses_even_soft_deleted_products(self):
+        source, _, products, _, _ = self.legacy_database()
+        with source.begin() as connection:
+            connection.execute(products.insert(), {"name": "Deleted product", "deleted": True})
+        with self.assertRaises(MigrationError):
+            migrate_empty_catalog(source)
+        with source.connect() as connection:
+            self.assertEqual(connection.execute(select(products.c.name)).scalar_one(), "Deleted product")
+        self.assertIn("product_locations", inspect(source).get_table_names())
 
     def test_startup_requires_key_and_rejects_wrong_key_before_polling(self):
         db.TableDeclarativeBase.metadata.create_all(self.engine)
