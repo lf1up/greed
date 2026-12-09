@@ -461,9 +461,8 @@ class Worker(threading.Thread):
             if contact_label:
                 keyboard.append([telegram.KeyboardButton(contact_label)])
             # Send the previously created keyboard to the user (ensuring it can be clicked only 1 time)
-            self.bot.send_message(self.chat.id,
-                                  self.loc.get("conversation_open_user_menu",
-                                               credit=self.Price(self.user.credit)),
+            message = self.loc.get("conversation_open_user_menu", credit=self.Price(self.user.credit))
+            self.bot.send_message(self.chat.id, self.__with_manager_contact(message),
                                   reply_markup=telegram.ReplyKeyboardMarkup(keyboard, one_time_keyboard=True))
             # Wait for a reply from the user
             selection = self.__wait_for_specific_message([button.text for row in keyboard for button in row])
@@ -808,11 +807,14 @@ class Worker(threading.Thread):
         elif selection == crypto:
             address = self.__crypto_topup_address()
             instructions = self.loc.get("payment_usdt", address=address, user_id=self.user.user_id)
-            manager = self.cfg["Telegram"].get("manager_username")
-            if manager:
-                contact = f'<a href="https://t.me/{manager}">@{manager}</a>'
-                instructions += "\n\n" + self.loc.get("payment_usdt_manager", contact=contact)
-            self.bot.send_message(self.chat.id, instructions)
+            self.bot.send_message(self.chat.id, self.__with_manager_contact(instructions))
+
+    def __with_manager_contact(self, message):
+        manager = self.cfg["Telegram"].get("manager_username")
+        if not manager:
+            return message
+        contact = f'<a href="https://t.me/{manager}">@{manager}</a>'
+        return message + "\n\n" + self.loc.get("manager_contact", contact=contact)
 
     def __crypto_topup_address(self):
         return db.ShopSetting.get_value(self.engine, "crypto_topup_address",

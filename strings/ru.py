@@ -218,6 +218,7 @@ menu_language = "🇷🇺 Язык"
 
 menu_contact_manager = "👤 Связаться с менеджером"
 contact_manager_prompt = "Нажмите кнопку ниже, чтобы открыть чат с менеджером магазина."
+manager_contact = "👤 Связаться с менеджером: {contact}"
 
 # Emoji: unprocessed order
 emoji_not_processed = "*️⃣"
@@ -319,7 +320,6 @@ payment_usdt = (
     "Магазин пополнит баланс после проверки перевода."
 )
 
-payment_usdt_manager = "👤 Связаться с менеджером: {contact}"
 
 payment_cash = "Вы можете пополнить счет наличными в торговых точках.\n" \
                "Рассчитайтесь и сообщите Менеджеру следующее значение:\n" \

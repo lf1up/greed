@@ -82,6 +82,7 @@ menu_language = "🌐 Լեզու"
 
 menu_contact_manager = "👤 Կապվել կառավարչի հետ"
 contact_manager_prompt = "Սեղմեք կոճակը՝ խանութի կառավարչի հետ Telegram-ում զրույց բացելու համար։"
+manager_contact = "👤 Կապվել կառավարչի հետ՝ {contact}"
 
 emoji_not_processed = "*️⃣"
 emoji_completed = "✅"
@@ -119,7 +120,6 @@ payment_usdt = (
     "<code>{user_id}</code>։\n"
     "Խանութը կհամալրի ձեր հաշվեկշիռը փոխանցումը ստուգելուց հետո։"
 )
-payment_usdt_manager = "👤 Կապվել կառավարչի հետ՝ {contact}"
 
 payment_cash = "Խանութում կարող եք վճարել կանխիկ։ Վճարելիս հայտնեք այս ID-ն՝\n<b>{user_cash_id}</b>։"
 payment_cc_amount = "Որքա՞ն գումար եք ցանկանում ավելացնել։ Ընտրեք գումարը կամ մուտքագրեք այն։"

@@ -223,6 +223,7 @@ menu_language = "🇬🇧 Language"
 
 menu_contact_manager = "👤 Contact manager"
 contact_manager_prompt = "Tap below to open a Telegram chat with the shop manager."
+manager_contact = "👤 Contact manager: {contact}"
 
 # Emoji: unprocessed order
 emoji_not_processed = "*️⃣"
@@ -322,7 +323,6 @@ payment_usdt = (
     "The shop credits your balance after verifying the transfer."
 )
 
-payment_usdt_manager = "👤 Contact manager: {contact}"
 
 payment_cash = "You can pay in cash at the physical location of the store.\n" \
                "Pay at checkout, and give this id to the manager:\n" \
