@@ -11,7 +11,7 @@ import duckbot
 import localization
 import nuconfig
 import worker
-from utils import valid_tron_address
+from utils import normalize_tron_address, valid_tron_address
 
 try:
     import coloredlogs
@@ -65,7 +65,7 @@ def main():
         else:
             log.debug("Configuration parsed successfully!")
 
-    address = os.getenv("CRYPTO_TOPUP_ADDRESS", "").strip()
+    address = normalize_tron_address(os.getenv("CRYPTO_TOPUP_ADDRESS", ""))
     if env_token and os.path.samefile(config_path, template_path):
         user_cfg["Payments"]["CreditCard"]["credit_card_token"] = ""
         user_cfg["Payments"]["Cash"]["enable_pay_with_cash"] = False
@@ -75,6 +75,7 @@ def main():
     except ValueError as exc:
         log.error("%s", exc)
         sys.exit(2)
+    localization.configure_languages(user_cfg["Language"])
     if not user_cfg["Telegram"]["token"].strip():
         log.error("A non-empty Telegram bot token is required.")
         sys.exit(2)

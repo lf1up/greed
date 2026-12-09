@@ -8,16 +8,20 @@ log = logging.getLogger(__name__)
 
 
 LANGUAGE_LABELS = {
-    "it": "🇮🇹 Italiano",
     "en": "🇬🇧 English",
     "ru": "🇷🇺 Русский",
-    "uk": "🇺🇦 Українська",
-    "zh_cn": "🇨🇳 简体中文",
-    "he": "🇮🇱 עברית",
-    "es_mx": "🇲🇽 Español",
-    "pt_br": "🇧🇷 Português",
-    "hi": "🇮🇳 हिन्दी",
+    "hy": "🇦🇲 Հայերեն",
 }
+
+
+def configure_languages(settings):
+    """Restrict older deployment settings to the shop's supported languages."""
+    enabled = [code for code in LANGUAGE_LABELS if code in settings["enabled_languages"]]
+    settings["enabled_languages"] = enabled or list(LANGUAGE_LABELS)
+    if settings["default_language"] not in settings["enabled_languages"]:
+        settings["default_language"] = settings["enabled_languages"][0]
+    if settings["fallback_language"] not in LANGUAGE_LABELS:
+        settings["fallback_language"] = "en"
 
 
 class IgnoreDict(dict):

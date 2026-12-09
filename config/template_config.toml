@@ -2,22 +2,11 @@
 
 # Language parameters
 [Language]
-# Available languages:
-# it - Italian, by https://github.com/Steffo99
-# en - English, by https://github.com/DarrenWestwood
-# uk - Ukrainian, by https://github.com/pzhuk and https://github.com/Trentyn
-# ru - Russian, by https://github.com/pzhuk
-# zh_cn - Simplified Chinese, by https://github.com/zhihuiyuze
-# he - Hebrew, by https://github.com/netanelkoli
-# es_mx - Spanish (Mexican), by https://github.com/mastersuv
-# pt_br - Brasilian by https://github.com/eufelipemateus
-# hi - Hindi by https://github.com/hybridvamp
-# The lanugages that messages can be displayed in
-enabled_languages = ["it", "en", "uk", "ru", "zh_cn", "he", "es_mx", "pt_br", "hi"]
-# The default language to be set for users whose language cannot be autodetected or whose language is not enabled
-default_language = "it"
-# The language to fallback to if a string is missing in a specific language
-# You should set it to either "it" or "en", other languages may be missing some strings as greed is updated
+# Select from English (en), Russian (ru), and Armenian (hy).
+enabled_languages = ["en", "ru", "hy"]
+# Used when the customer's language is unavailable.
+default_language = "en"
+# Used when a translation is missing.
 fallback_language = "en"
 
 

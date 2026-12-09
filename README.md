@@ -37,7 +37,7 @@ For example:
 
 ```dotenv
 GREED__LANGUAGE__DEFAULT_LANGUAGE=en
-GREED__LANGUAGE__ENABLED_LANGUAGES=["en","ru"]
+GREED__LANGUAGE__ENABLED_LANGUAGES=["en","ru","hy"]
 GREED__PAYMENTS__CASH__ENABLE_PAY_WITH_CASH=false
 GREED__PAYMENTS__CASH__ENABLE_CREATE_TRANSACTION=true
 ```
@@ -65,7 +65,9 @@ This flow uses the existing `Payments.Cash.enable_create_transaction` setting fo
 The shop owner can open **Shop settings** from the Telegram admin menu.
 
 - **Shop language** sets the default for new customers. Existing customers keep their
-  saved language and can still change it in their own menu.
+  saved language if it is enabled. If their saved language was removed, Greed switches it
+  to the shop default the next time they start the bot. English, Russian, and Armenian
+  are enabled by default.
 - **USDT receiving address** accepts a public TRON address and asks for confirmation.
   New top-up instructions show the saved address.
 

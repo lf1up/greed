@@ -1,4 +1,10 @@
 import hashlib
+from html import unescape
+
+
+def normalize_tron_address(value: str) -> str:
+    """Remove surrounding whitespace, including HTML-encoded spaces from copied text."""
+    return unescape(value).strip()
 
 
 def valid_tron_address(address: str) -> bool:

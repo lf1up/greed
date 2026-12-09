@@ -17,7 +17,7 @@ import telegram
 import database as db
 import localization
 import nuconfig
-from utils import valid_tron_address
+from utils import normalize_tron_address, valid_tron_address
 
 log = logging.getLogger(__name__)
 
@@ -996,7 +996,7 @@ class Worker(threading.Thread):
             response = self.__wait_for_regex(r"(.+)", cancellable=True)
             if isinstance(response, CancelSignal) or response == cancel:
                 return
-            address = response.strip()
+            address = normalize_tron_address(response)
             if valid_tron_address(address):
                 break
             self.bot.send_message(self.chat.id, self.loc.get("shop_usdt_address_invalid"),
