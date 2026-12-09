@@ -17,6 +17,7 @@ import telegram
 import database as db
 import localization
 import nuconfig
+from locations import Area, DISTRICTS
 from utils import normalize_tron_address, valid_tron_address
 
 log = logging.getLogger(__name__)
@@ -448,7 +449,11 @@ class Worker(threading.Thread):
         # Loop used to returning to the menu after executing a command
         while True:
             # Create a keyboard with the user main menu
-            keyboard = [[telegram.KeyboardButton(self.loc.get("menu_order"))],
+            area = self.__customer_area()
+            area_button = (self.loc.get("menu_your_area", city=area.city) if area
+                           else self.loc.get("menu_choose_location"))
+            keyboard = [[telegram.KeyboardButton(area_button)],
+                        [telegram.KeyboardButton(self.loc.get("menu_order"))],
                         [telegram.KeyboardButton(self.loc.get("menu_order_status"))],
                         [telegram.KeyboardButton(self.loc.get("menu_add_credit"))],
                         [telegram.KeyboardButton(self.loc.get("menu_language"))]]
@@ -464,8 +469,10 @@ class Worker(threading.Thread):
             selection = self.__wait_for_specific_message([button.text for row in keyboard for button in row])
             # After the user reply, update the user data
             self.update_user()
+            if selection == area_button:
+                self.__change_customer_area()
             # If the user has selected the Order option...
-            if selection == self.loc.get("menu_order"):
+            elif selection == self.loc.get("menu_order"):
                 # Open the order menu
                 self.__order_menu()
             # If the user has selected the Order Status option...
@@ -485,19 +492,56 @@ class Worker(threading.Thread):
                 self.bot.send_message(self.chat.id, self.loc.get("contact_manager_prompt"),
                                       reply_markup=telegram.InlineKeyboardMarkup([[contact]]))
 
+    def __location_option(self, prompt, options, columns=2):
+        choices = list(options)
+        cancel = self.loc.get("menu_cancel")
+        keyboard = [choices[index:index + columns] for index in range(0, len(choices), columns)]
+        keyboard.append([cancel])
+        self.bot.send_message(self.chat.id, prompt,
+                              reply_markup=telegram.ReplyKeyboardMarkup(keyboard, one_time_keyboard=True))
+        choice = self.__wait_for_specific_message([*choices, cancel], cancellable=True)
+        return choice if choice in choices else None
+
+    def __choose_area(self):
+        city = self.__location_option(self.loc.get("choose_location_city"), DISTRICTS)
+        if city is None:
+            return None
+        district = self.__location_option(self.loc.get("choose_location_district", city=escape(city)),
+                                          DISTRICTS[city])
+        if district is None:
+            return None
+        return Area(city, district)
+
+    def __customer_area(self, *, lock=False):
+        location = self.session.get(db.CustomerLocation, self.chat.id, populate_existing=True, with_for_update=lock)
+        if location and location.district in DISTRICTS.get(location.city, ()):
+            return Area(location.city, location.district)
+        return None
+
+    def __change_customer_area(self):
+        area = self.__choose_area()
+        if area is None:
+            return
+        self.session.merge(db.CustomerLocation(user_id=self.chat.id, city=area.city, district=area.district))
+        self.session.commit()
+        self.bot.send_message(self.chat.id, self.loc.get("customer_area_saved", city=escape(area.city),
+                                                         district=escape(area.district)))
+
     def __order_menu(self):
         """User menu to order products from the shop."""
         log.debug("Displaying __order_menu")
-        # Get the products list from the db
-        products = self.session.query(db.Product).filter_by(deleted=False).all()
-        # Create a dict to be used as 'cart'
-        # The key is the message id of the product list
-        cart: Dict[List[db.Product, int]] = {}
-        # Initialize the products list
+        area = self.__customer_area()
+        if area is None:
+            self.bot.send_message(self.chat.id, self.loc.get("error_location_required"))
+            return
+        products = self.session.query(db.Product).filter(*db.Product.available_in(area)).all()
+        if not products:
+            self.bot.send_message(self.chat.id, self.loc.get("error_no_products_in_area"))
+            return
+
+        # The cart is keyed by the message ID of each product in this catalog.
+        cart = {}
         for product in products:
-            # If the product is not for sale, don't display it
-            if product.price is None:
-                continue
             # Send the message without the keyboard to get the message id
             message = product.send_as_message(w=self, chat_id=self.chat.id)
             # Add the product to the cart
@@ -529,7 +573,7 @@ class Worker(threading.Thread):
             callback = self.__wait_for_inlinekeyboard_callback()
             # React to the user input
             # If the cancel button has been pressed...
-            if callback.data == "cart_cancel":
+            if callback.data == "cart_cancel" and callback.message.message_id == final_msg.message_id:
                 # Stop waiting for user input and go back to the previous menu
                 return
             # If a Add to Cart button has been pressed...
@@ -584,10 +628,10 @@ class Worker(threading.Thread):
                     continue
                 product = p[0]
                 # Remove 1 copy from the cart
-                if cart[callback.message.message_id][1] > 0:
-                    cart[callback.message.message_id][1] -= 1
-                else:
+                entry = cart.get(callback.message.message_id)
+                if entry is None or entry[1] == 0:
                     continue
+                entry[1] -= 1
                 # Create the product inline keyboard
                 product_inline_list = [[telegram.InlineKeyboardButton(self.loc.get("menu_add_to_cart"),
                                                                       callback_data="cart_add")]]
@@ -624,49 +668,45 @@ class Worker(threading.Thread):
                                       product_list=self.__get_cart_summary(cart),
                                       total_cost=str(self.__get_cart_value(cart))),
                     reply_markup=final_inline_keyboard)
-            # If the done button has been pressed...
-            elif callback.data == "cart_done":
-                # End the loop
+            elif (callback.data == "cart_done" and callback.message.message_id == final_msg.message_id
+                  and any(quantity for product, quantity in cart.values())):
                 break
-        # Create an inline keyboard with a single skip button
         cancel = telegram.InlineKeyboardMarkup([[telegram.InlineKeyboardButton(self.loc.get("menu_skip"),
                                                                                callback_data="cmd_cancel")]])
-        # Ask if the user wants to add notes to the order
         self.bot.send_message(self.chat.id, self.loc.get("ask_order_notes"), reply_markup=cancel)
-        # Wait for user input
         notes = self.__wait_for_regex(r"(.*)", cancellable=True)
-        # Create a new Order
-        order = db.Order(user=self.user,
-                         creation_date=datetime.datetime.now(),
-                         notes=notes if not isinstance(notes, CancelSignal) else "")
-        # Add the record to the session and get an ID
-        self.session.add(order)
-        # For each product added to the cart, create a new OrderItem
-        for product in cart:
-            # Create {quantity} new OrderItems
-            for i in range(0, cart[product][1]):
-                order_item = db.OrderItem(product=cart[product][0],
-                                          order=order)
-                self.session.add(order_item)
-        # Ensure the user has enough credit to make the purchase
-        credit_required = self.__get_cart_value(cart) - self.user.credit
-        # Notify user in case of insufficient credit
+        self.__checkout_cart(area, cart, notes if not isinstance(notes, CancelSignal) else "")
+
+    def __checkout_cart(self, area, cart, notes):
+        items = {product.id: (quantity, product.price) for product, quantity in cart.values() if quantity}
+        total = sum(quantity * price for quantity, price in items.values())
+        credit_required = total - self.user.credit
         if credit_required > 0:
             self.bot.send_message(self.chat.id, self.loc.get("error_not_enough_credit"))
-            # Suggest payment for missing credit value if configuration allows refill
-            if self.cfg["Payments"]["CreditCard"]["credit_card_token"] != "" \
-                    and self.cfg["Appearance"]["refill_on_checkout"] \
-                    and self.Price(self.cfg["Payments"]["CreditCard"]["min_amount"]) <= \
-                    credit_required <= \
-                    self.Price(self.cfg["Payments"]["CreditCard"]["max_amount"]):
+            card = self.cfg["Payments"]["CreditCard"]
+            if (card["credit_card_token"] and self.cfg["Appearance"]["refill_on_checkout"]
+                    and self.Price(card["min_amount"]) <= credit_required <= self.Price(card["max_amount"])):
                 self.__make_payment(self.Price(credit_required))
-        # If afer requested payment credit is still insufficient (either payment failure or cancel)
-        if self.user.credit < self.__get_cart_value(cart):
-            # Rollback all the changes
+            if self.user.credit < total:
+                return
+
+        # Product edits take the same lock. Recheck the catalog after acquiring it
+        # in case a manager changed the price or availability while the cart was open.
+        db.Product.lock_for_update(self.session, items)
+        prices = dict(self.session.query(db.Product.id, db.Product.price)
+                      .filter(db.Product.id.in_(items), *db.Product.available_in(area)).all())
+        if self.__customer_area(lock=True) != area or prices != {product_id: price for product_id, (_, price) in items.items()}:
             self.session.rollback()
-        else:
-            # User has credit and valid order, perform transaction now
-            self.__order_transaction(order=order, value=-int(self.__get_cart_value(cart)))
+            self.bot.send_message(self.chat.id, self.loc.get("error_cart_location_changed"))
+            return
+
+        order = db.Order(user=self.user, creation_date=datetime.datetime.now(), notes=notes,
+                         location=db.OrderLocation(city=area.city, district=area.district))
+        self.session.add(order)
+        for product_id, (quantity, _) in items.items():
+            for _ in range(quantity):
+                self.session.add(db.OrderItem(product_id=product_id, order=order))
+        self.__order_transaction(order=order, value=-total)
 
     def __get_cart_value(self, cart):
         # Calculate total items value in cart
@@ -691,13 +731,11 @@ class Worker(threading.Thread):
                                      value=value,
                                      order=order)
         self.session.add(transaction)
-        # Commit all the changes
-        self.session.commit()
-        # Update the user's credit
+        self.session.flush()
+        self.session.expire(self.user, ["transactions"])
         self.user.recalculate_credit()
-        # Commit all the changes
         self.session.commit()
-        # Notify admins about new transation
+        # Notify admins about the new transaction
         self.__order_notify_admins(order=order)
 
     def __order_notify_admins(self, order):
@@ -722,6 +760,9 @@ class Worker(threading.Thread):
     def __order_status(self):
         """Display the status of the sent orders."""
         log.debug("Displaying __order_status")
+        if self.__customer_area() is None:
+            self.bot.send_message(self.chat.id, self.loc.get("error_location_required"))
+            return
         # Find the latest orders
         orders = self.session.query(db.Order) \
             .filter(db.Order.user == self.user) \
@@ -1034,8 +1075,49 @@ class Worker(threading.Thread):
         else:
             # Find the selected product
             product = self.session.query(db.Product).filter_by(name=selection, deleted=False).one()
-            # Open the edit menu for that specific product
-            self.__edit_product_menu(product=product)
+            edit = self.loc.get("menu_edit_product")
+            availability = self.loc.get("menu_product_availability")
+            action = self.__location_option(self.loc.get("choose_product_action", name=escape(product.name)),
+                                            [edit, availability], columns=1)
+            if action == edit:
+                self.__edit_product_menu(product=product)
+            elif action == availability:
+                self.__change_product_area(product)
+
+    def __choose_product_area(self, current=None):
+        all_areas = self.loc.get("menu_all_areas")
+        particular = self.loc.get("menu_particular_area")
+        current_label = f"{current.city}, {current.district}" if current else all_areas
+        choice = self.__location_option(self.loc.get("choose_product_area", area=escape(current_label)),
+                                        [all_areas, particular], columns=1)
+        if choice == all_areas:
+            return None
+        if choice == particular:
+            return self.__choose_area() or CancelSignal()
+        return CancelSignal()
+
+    def __change_product_area(self, product):
+        area = self.__choose_product_area(product.location)
+        if isinstance(area, CancelSignal):
+            return
+
+        # Serialize updates to the product's availability with checkout.
+        db.Product.lock_for_update(self.session, [product.id])
+        product = (self.session.query(db.Product).filter_by(id=product.id, deleted=False)
+                   .populate_existing().one_or_none())
+        if product is None:
+            self.session.rollback()
+            self.bot.send_message(self.chat.id, self.loc.get("error_cart_location_changed"))
+            return
+        if area is None:
+            product.location = None
+        elif product.location is None:
+            product.location = db.ProductLocation(city=area.city, district=area.district)
+        else:
+            product.location.city = area.city
+            product.location.district = area.district
+        self.session.commit()
+        self.bot.send_message(self.chat.id, self.loc.get("success_product_edited"))
 
     def __edit_product_menu(self, product: Optional[db.Product] = None):
         """Add a product to the database or edit an existing one."""
@@ -1100,12 +1182,12 @@ class Worker(threading.Thread):
         photo_list = self.__wait_for_photo(cancellable=True)
         # If a new product is being added...
         if not product:
-            # Create the db record for the product
-            # noinspection PyTypeChecker
-            product = db.Product(name=name,
-                                 description=description,
-                                 price=price,
-                                 deleted=False)
+            area = self.__choose_product_area()
+            if isinstance(area, CancelSignal):
+                return
+            product = db.Product(name=name, description=description, price=price, deleted=False)
+            if area is not None:
+                product.location = db.ProductLocation(city=area.city, district=area.district)
             # Add the record to the database
             self.session.add(product)
         # If a product is being edited...

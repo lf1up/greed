@@ -457,3 +457,21 @@ shop_usdt_address_prompt = "Current USDT address: <code>{address}</code>\nSend t
 shop_usdt_address_invalid = "Enter a valid TRON (TRC-20) address."
 shop_usdt_address_confirm = "Use <code>{address}</code> for future USDT top-up instructions?"
 shop_usdt_address_saved = "USDT receiving address updated to <code>{address}</code>."
+
+
+# Location selection and catalog availability
+menu_choose_location = "📍 Choose location"
+menu_your_area = "📍 Your area: {city}"
+choose_location_city = "Choose a city."
+choose_location_district = "Choose a district in {city}."
+customer_area_saved = "📍 Your area: {city}, {district}"
+error_location_required = "Choose your city and district first."
+error_no_products_in_area = "There are no products available in this area."
+error_cart_location_changed = "The catalog or your area changed. Reopen the catalog to start a new order."
+menu_edit_product = "✏️ Edit product"
+menu_product_availability = "📍 Product availability"
+choose_product_action = "What would you like to change for <b>{name}</b>?"
+choose_product_area = "Current availability: {area}. Where should this product be available?"
+menu_all_areas = "All areas"
+menu_particular_area = "Choose one area"
+order_location = "📍 Order area: {city}, {district}"

@@ -454,3 +454,21 @@ shop_usdt_address_prompt = "Текущий адрес USDT: <code>{address}</cod
 shop_usdt_address_invalid = "Введите действительный адрес TRON (TRC-20)."
 shop_usdt_address_confirm = "Показывать <code>{address}</code> в новых инструкциях по пополнению USDT?"
 shop_usdt_address_saved = "Адрес для получения USDT изменён на <code>{address}</code>."
+
+
+# Location selection and catalog availability
+menu_choose_location = "📍 Выбрать район"
+menu_your_area = "📍 Ваш город: {city}"
+choose_location_city = "Выберите город."
+choose_location_district = "Выберите район. Город: {city}."
+customer_area_saved = "📍 Вы выбрали: {city}, {district}"
+error_location_required = "Сначала выберите город и район."
+error_no_products_in_area = "В этом районе пока нет доступных товаров."
+error_cart_location_changed = "Каталог или выбранный район изменился. Откройте каталог заново, чтобы оформить заказ."
+menu_edit_product = "✏️ Редактировать товар"
+menu_product_availability = "📍 Где доступен товар"
+choose_product_action = "Что изменить для товара <b>{name}</b>?"
+choose_product_area = "Сейчас товар доступен: {area}. Где он должен быть доступен?"
+menu_all_areas = "Все районы"
+menu_particular_area = "Выбрать один район"
+order_location = "📍 Район заказа: {city}, {district}"

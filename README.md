@@ -80,6 +80,15 @@ The shop owner can open **Shop settings** from the Telegram admin menu.
 Both settings are stored in the database and take precedence over the deployment defaults.
 Greed creates the settings table at startup. Use persistent PostgreSQL on App Platform.
 
+## Shop locations
+
+Customers pick a city and district through **Choose location** before opening the catalog
+or viewing past orders. The bot saves the selection and records the area on each new order.
+
+Managers with product-editing permission can set **Product availability** to **All areas**
+or to one city and district. Existing products start out available in all areas. Greed
+creates the location tables at startup, and previous orders remain available in order history.
+
 ## Screenshots
 
 ![](.media/screenshot-1.png)

@@ -1,5 +1,6 @@
 import logging
 import typing
+from html import escape
 
 import requests
 import telegram
@@ -10,6 +11,7 @@ from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship, backref
 
 import utils
+from locations import Area
 
 if typing.TYPE_CHECKING:
     import worker
@@ -123,6 +125,31 @@ class ShopSetting(TableDeclarativeBase):
         return None
 
 
+# Separate tables let existing shops acquire location data without altering their tables.
+class CustomerLocation(TableDeclarativeBase):
+    __tablename__ = "customer_locations"
+
+    user_id = Column(BigInteger, ForeignKey("users.user_id"), primary_key=True)
+    city = Column(String, nullable=False)
+    district = Column(String, nullable=False)
+
+
+class ProductLocation(TableDeclarativeBase):
+    __tablename__ = "product_locations"
+
+    product_id = Column(Integer, ForeignKey("products.id"), primary_key=True)
+    city = Column(String, nullable=False)
+    district = Column(String, nullable=False)
+
+
+class OrderLocation(TableDeclarativeBase):
+    __tablename__ = "order_locations"
+
+    order_id = Column(Integer, ForeignKey("orders.order_id"), primary_key=True)
+    city = Column(String, nullable=False)
+    district = Column(String, nullable=False)
+
+
 class Product(TableDeclarativeBase):
     """A purchasable product."""
 
@@ -141,6 +168,25 @@ class Product(TableDeclarativeBase):
 
     # Extra table parameters
     __tablename__ = "products"
+    location = relationship("ProductLocation", uselist=False, cascade="all, delete-orphan")
+
+    @classmethod
+    def available_in(cls, area: Area):
+        return (
+            cls.deleted.is_(False),
+            cls.price.is_not(None),
+            ~cls.location.has() | cls.location.has(city=area.city, district=area.district),
+        )
+
+    @classmethod
+    def lock_for_update(cls, session, product_ids):
+        if session.get_bind().dialect.name == "sqlite":
+            # SQLite uses a database-wide write lock instead of row locks.
+            connection = session.connection()
+            if not connection.connection.in_transaction:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+        else:
+            session.query(cls.id).filter(cls.id.in_(product_ids)).order_by(cls.id).with_for_update().all()
 
     # No __init__ is needed, the default one is sufficient
 
@@ -284,12 +330,16 @@ class Order(TableDeclarativeBase):
 
     # Extra table parameters
     __tablename__ = "orders"
+    location = relationship("OrderLocation", uselist=False, cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<Order {self.order_id} placed by User {self.user_id}>"
 
     def text(self, w: "worker.Worker", user=False):
         items = ""
+        if self.location:
+            items = w.loc.get("order_location", city=escape(self.location.city),
+                              district=escape(self.location.district)) + "\n\n"
         for item in self.items:
             items += item.text(w) + "\n"
         if self.delivery_date is not None:

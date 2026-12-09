@@ -169,3 +169,21 @@ shop_usdt_address_prompt = "USDT-ի ներկայիս հասցեն՝ <code>{addre
 shop_usdt_address_invalid = "Մուտքագրեք TRON (TRC-20) ցանցի վավեր հասցե։"
 shop_usdt_address_confirm = "Հետագա USDT համալրումների համար օգտագործե՞լ <code>{address}</code> հասցեն։"
 shop_usdt_address_saved = "USDT ստանալու նոր հասցեն՝ <code>{address}</code>։"
+
+
+# Location selection and catalog availability
+menu_choose_location = "📍 Ընտրել տարածքը"
+menu_your_area = "📍 Ձեր քաղաքը՝ {city}"
+choose_location_city = "Ընտրեք քաղաքը։"
+choose_location_district = "Ընտրեք թաղամասը։ Քաղաքը՝ {city}։"
+customer_area_saved = "📍 Ձեր ընտրությունը՝ {city}, {district}"
+error_location_required = "Նախ ընտրեք քաղաքը և թաղամասը։"
+error_no_products_in_area = "Այս տարածքում հասանելի ապրանքներ չկան։"
+error_cart_location_changed = "Կատալոգը կամ ձեր տարածքը փոխվել է։ Նոր պատվեր սկսելու համար կրկին բացեք կատալոգը։"
+menu_edit_product = "✏️ Խմբագրել ապրանքը"
+menu_product_availability = "📍 Ապրանքի հասանելիությունը"
+choose_product_action = "Ի՞նչ եք ցանկանում փոխել <b>{name}</b> ապրանքի համար։"
+choose_product_area = "Ներկայիս հասանելիությունը՝ {area}։ Որտե՞ղ պետք է հասանելի լինի այս ապրանքը։"
+menu_all_areas = "Բոլոր տարածքները"
+menu_particular_area = "Ընտրել մեկ տարածք"
+order_location = "📍 Պատվերի տարածքը՝ {city}, {district}"
