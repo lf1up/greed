@@ -140,6 +140,15 @@ class ProductLocation(TableDeclarativeBase):
     product_id = Column(Integer, ForeignKey("products.id"), primary_key=True)
     city = Column(String, nullable=False)
     district = Column(String, nullable=False)
+    additional_areas = relationship("AdditionalProductLocation", cascade="all, delete-orphan")
+
+
+class AdditionalProductLocation(TableDeclarativeBase):
+    __tablename__ = "additional_product_locations"
+
+    product_id = Column(Integer, ForeignKey("product_locations.product_id"), primary_key=True)
+    city = Column(String, primary_key=True)
+    district = Column(String, primary_key=True)
 
 
 class OrderLocation(TableDeclarativeBase):
@@ -175,8 +184,37 @@ class Product(TableDeclarativeBase):
         return (
             cls.deleted.is_(False),
             cls.price.is_not(None),
-            ~cls.location.has() | cls.location.has(city=area.city, district=area.district),
+            ~cls.location.has() | cls.location.has(
+                ((ProductLocation.city == area.city) & (ProductLocation.district == area.district))
+                | ProductLocation.additional_areas.any(city=area.city, district=area.district)
+            ),
         )
+
+    def get_areas(self):
+        if self.location is None:
+            return set()
+        return {Area(location.city, location.district)
+                for location in [self.location, *self.location.additional_areas]}
+
+    def set_areas(self, areas):
+        if not areas:
+            self.location = None
+            return
+
+        # Retain the original single-location row so existing restrictions stay valid.
+        primary = Area(self.location.city, self.location.district) if self.location else None
+        if primary not in areas:
+            primary = min(areas)
+        if self.location is None:
+            self.location = ProductLocation(city=primary.city, district=primary.district)
+        else:
+            self.location.city, self.location.district = primary
+        previous = {Area(location.city, location.district): location
+                    for location in self.location.additional_areas}
+        self.location.additional_areas = [
+            previous.get(area) or AdditionalProductLocation(city=area.city, district=area.district)
+            for area in sorted(areas - {primary})
+        ]
 
     @classmethod
     def lock_for_update(cls, session, product_ids):

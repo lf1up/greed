@@ -85,9 +85,10 @@ Greed creates the settings table at startup. Use persistent PostgreSQL on App Pl
 Customers pick a city and district through **Choose location** before opening the catalog
 or viewing past orders. The bot saves the selection and records the area on each new order.
 
-Managers with product-editing permission can set **Product availability** to **All areas**
-or to one city and district. Existing products start out available in all areas. Greed
-creates the location tables at startup, and previous orders remain available in order history.
+When adding a product or editing **Product availability**, managers can choose **All locations**
+or select one or more districts across cities. Use **Cities** to switch cities and
+**Save locations** to apply the selections. Greed creates the location tables at startup and
+preserves existing product restrictions and order histories.
 
 ## Screenshots
 

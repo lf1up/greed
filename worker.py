@@ -1084,23 +1084,49 @@ class Worker(threading.Thread):
             if action == edit:
                 self.__edit_product_menu(product=product)
             elif action == availability:
-                self.__change_product_area(product)
+                self.__change_product_areas(product)
 
-    def __choose_product_area(self, current=None):
+    def __choose_product_areas(self, current=()):
         all_areas = self.loc.get("menu_all_areas")
-        particular = self.loc.get("menu_particular_area")
-        current_label = f"{current.city}, {current.district}" if current else all_areas
+        pick_areas = self.loc.get("menu_pick_product_locations")
+        selected = set(current)
+        current_label = ", ".join(f"{city} / {district}" for city, district in sorted(selected)) or all_areas
         choice = self.__location_option(self.loc.get("choose_product_area", area=escape(current_label)),
-                                        [all_areas, particular], columns=1)
+                                        [all_areas, pick_areas], columns=1)
         if choice == all_areas:
-            return None
-        if choice == particular:
-            return self.__choose_area() or CancelSignal()
-        return CancelSignal()
+            return set()
+        if choice != pick_areas:
+            return CancelSignal()
 
-    def __change_product_area(self, product):
-        area = self.__choose_product_area(product.location)
-        if isinstance(area, CancelSignal):
+        city = None
+        cities = self.loc.get("menu_location_cities")
+        save = self.loc.get("menu_save_product_locations")
+        while True:
+            if city is None:
+                prompt = self.loc.get("choose_product_location_city", count=len(selected))
+                choices = list(DISTRICTS)
+            else:
+                prompt = self.loc.get("choose_product_location_districts", city=escape(city), count=len(selected))
+                districts = {f"✓ {district}" if Area(city, district) in selected else district: district
+                             for district in DISTRICTS[city]}
+                choices = [*districts, cities]
+            if selected:
+                choices.append(save)
+            choice = self.__location_option(prompt, choices)
+            if choice is None:
+                return CancelSignal()
+            if choice == save:
+                return selected
+            if city is None:
+                city = choice
+            elif choice == cities:
+                city = None
+            else:
+                selected.symmetric_difference_update({Area(city, districts[choice])})
+
+    def __change_product_areas(self, product):
+        areas = self.__choose_product_areas(product.get_areas())
+        if isinstance(areas, CancelSignal):
             return
 
         # Serialize updates to the product's availability with checkout.
@@ -1111,13 +1137,7 @@ class Worker(threading.Thread):
             self.session.rollback()
             self.bot.send_message(self.chat.id, self.loc.get("error_cart_location_changed"))
             return
-        if area is None:
-            product.location = None
-        elif product.location is None:
-            product.location = db.ProductLocation(city=area.city, district=area.district)
-        else:
-            product.location.city = area.city
-            product.location.district = area.district
+        product.set_areas(areas)
         self.session.commit()
         self.bot.send_message(self.chat.id, self.loc.get("success_product_edited"))
 
@@ -1184,12 +1204,11 @@ class Worker(threading.Thread):
         photo_list = self.__wait_for_photo(cancellable=True)
         # If a new product is being added...
         if not product:
-            area = self.__choose_product_area()
-            if isinstance(area, CancelSignal):
+            areas = self.__choose_product_areas()
+            if isinstance(areas, CancelSignal):
                 return
             product = db.Product(name=name, description=description, price=price, deleted=False)
-            if area is not None:
-                product.location = db.ProductLocation(city=area.city, district=area.district)
+            product.set_areas(areas)
             # Add the record to the database
             self.session.add(product)
         # If a product is being edited...

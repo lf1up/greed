@@ -21,7 +21,8 @@ class LocationTests(unittest.TestCase):
         self.engine = create_engine(f"sqlite:///{Path(directory.name) / 'shop.sqlite'}")
         self.addCleanup(self.engine.dispose)
         metadata = db.TableDeclarativeBase.metadata
-        added_tables = {db.CustomerLocation.__table__, db.ProductLocation.__table__, db.OrderLocation.__table__}
+        added_tables = {db.CustomerLocation.__table__, db.ProductLocation.__table__,
+                        db.OrderLocation.__table__, db.AdditionalProductLocation.__table__}
         legacy_tables = [table for table in metadata.sorted_tables if table not in added_tables]
         metadata.create_all(self.engine, tables=legacy_tables)
         with self.engine.begin() as conn:
@@ -85,32 +86,66 @@ class LocationTests(unittest.TestCase):
         self.assertEqual(keyboard[0][0].text, "📍 Your area: Yerevan")
 
     def test_product_availability_uses_city_and_district(self):
-        self.choose(["Universal", self.worker.loc.get("menu_product_availability"),
-                     self.worker.loc.get("menu_particular_area"), "Gyumri", "Centre"])
-        self.worker._Worker__products_menu()
+        loc = self.worker.loc.get
+        with Session(self.engine) as previous_version:
+            previous_version.add(db.ProductLocation(product_id=1, city="Gyumri", district="Centre"))
+            previous_version.commit()
+        self.choose(["Vanadzor", "Centre"])
+        self.worker._Worker__change_customer_area()
+        self.assertEqual(self.render_catalog(), [loc("error_no_products_in_area")])
 
-        for city, district, expected in (("Vanadzor", "Centre", False), ("Gyumri", "Ani District", False),
-                                         ("Gyumri", "Centre", True)):
+        self.choose(["Universal", loc("menu_product_availability"), loc("menu_pick_product_locations"),
+                     "Gyumri", "Ani District", loc("menu_save_product_locations")])
+        self.worker._Worker__products_menu()
+        for city, district, expected in (("Vanadzor", "Centre", False), ("Gyumri", "Mush District", False),
+                                         ("Gyumri", "Ani District", True), ("Gyumri", "Centre", True)):
             self.choose([city, district])
             self.worker._Worker__change_customer_area()
             messages = self.render_catalog()
             self.assertEqual(any("<b>Universal</b>" in message for message in messages), expected)
 
-        self.choose(["Universal", self.worker.loc.get("menu_product_availability"),
-                     self.worker.loc.get("menu_all_areas")])
+        self.choose(["Universal", loc("menu_product_availability"), loc("menu_pick_product_locations"),
+                     "Gyumri", "✓ Centre", loc("menu_cancel")])
+        self.worker._Worker__products_menu()
+        self.assertEqual(self.worker.session.get(db.Product, 1).get_areas(),
+                         {Area("Gyumri", "Centre"), Area("Gyumri", "Ani District")})
+
+        self.choose(["Universal", loc("menu_product_availability"), loc("menu_pick_product_locations"),
+                     "Gyumri", "✓ Centre", loc("menu_save_product_locations")])
+        self.worker._Worker__products_menu()
+        self.assertEqual(self.worker.session.get(db.Product, 1).get_areas(), {Area("Gyumri", "Ani District")})
+
+        self.choose(["Universal", loc("menu_product_availability"), loc("menu_all_areas")])
         self.worker._Worker__products_menu()
         self.assertIsNone(self.worker.session.get(db.ProductLocation, 1))
+        self.assertEqual(self.worker.session.query(db.AdditionalProductLocation).count(), 0)
+        self.choose(["Vanadzor", "Centre"])
+        self.worker._Worker__change_customer_area()
+        self.assertIn("<b>Universal</b>", self.render_catalog()[0])
 
-    def test_admin_can_create_a_product_for_one_area(self):
-        self.choose([self.worker.loc.get("menu_add_product"), self.worker.loc.get("menu_particular_area"),
-                     "Hrazdan", "Jrarat"])
+    def test_admin_can_create_a_product_for_several_areas(self):
+        loc = self.worker.loc.get
+        self.choose([loc("menu_add_product"), loc("menu_pick_product_locations"), "Hrazdan", "Jrarat",
+                     "Centre", "✓ Centre", "Mikro District", loc("menu_location_cities"),
+                     "Yerevan", "Kentron", loc("menu_save_product_locations")])
         self.worker._Worker__wait_for_regex = Mock(side_effect=["Local", "Local item", "2.00"])
         self.worker._Worker__wait_for_photo = Mock(return_value=CancelSignal())
         self.worker._Worker__products_menu()
 
-        product = self.worker.session.query(db.Product).filter_by(name="Local").one()
-        self.assertEqual((product.location.city, product.location.district), ("Hrazdan", "Jrarat"))
-        self.assertEqual(product.price, 200)
+        with Session(self.engine) as session:
+            product = session.query(db.Product).filter_by(name="Local").one()
+            self.assertEqual(product.get_areas(),
+                             {Area("Hrazdan", "Jrarat"), Area("Hrazdan", "Mikro District"), Area("Yerevan", "Kentron")})
+            self.assertEqual(product.price, 200)
+
+    def test_admin_can_create_a_product_for_all_locations(self):
+        loc = self.worker.loc.get
+        self.choose([loc("menu_add_product"), loc("menu_all_areas")])
+        self.worker._Worker__wait_for_regex = Mock(side_effect=["Wide", "All locations", "2.00"])
+        self.worker._Worker__wait_for_photo = Mock(return_value=CancelSignal())
+        self.worker._Worker__products_menu()
+        product = self.worker.session.query(db.Product).filter_by(name="Wide").one()
+        self.assertIsNone(product.location)
 
     def test_checkout_ignores_callbacks_from_old_catalogs(self):
         self.choose(["Yerevan", "Kentron"])
@@ -147,7 +182,7 @@ class LocationTests(unittest.TestCase):
         self.assertEqual(self.worker.user.credit, 1000)
 
         with Session(self.engine) as other:
-            other.delete(other.get(db.ProductLocation, 1))
+            other.get(db.Product, 1).set_areas({Area("Gyumri", "Centre"), area})
             other.commit()
         self.worker._Worker__checkout_cart(area, {1: [product, 2]}, "Pickup")
         order = self.worker.session.query(db.Order).one()
