@@ -146,6 +146,11 @@ menu_credit_card = "💳 Кредитной картой"
 
 # Admin menu: products
 menu_products = "📝️ Продукты"
+menu_visitors = "👥 Посетители"
+visitors_page = "<b>👥 Посетители ({total})</b> · Страница {page} из {pages}\n\n{visitors}"
+visitors_empty = "Посетителей пока нет."
+visitor_start_dates = "Первый учтённый запуск {first} UTC · Последний запуск {latest} UTC"
+visitor_dates_unknown = "Даты запуска неизвестны."
 menu_categories = "📁 Категории"
 menu_add_category = "➕ Добавить категорию"
 menu_product_category = "📁 Изменить категорию"

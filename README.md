@@ -99,6 +99,13 @@ Every new product needs a category. Use **Change category** on an existing produ
 At startup, Greed assigns existing uncategorized products to **General** and preserves their
 availability and order references.
 
+## Shop visitors
+
+**Visitors** in the admin panel shows the number of unique customers and lists their Telegram
+names and IDs. The owner and managers with permission to create transactions can open the list.
+Greed records each customer's first and latest `/start` times in UTC. Existing customers appear
+in the list, and their dates become available after their next `/start`.
+
 ## Catalog encryption
 
 Greed encrypts product names, descriptions, prices, images, availability, deletion status,

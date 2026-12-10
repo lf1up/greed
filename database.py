@@ -3,7 +3,9 @@ import typing
 from html import escape
 
 import telegram
-from sqlalchemy import Column, ForeignKey, UniqueConstraint, select, text
+from sqlalchemy import Column, ForeignKey, UniqueConstraint, case, select, text
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import Integer, BigInteger, String, Text, LargeBinary, DateTime, Boolean
 from sqlalchemy.ext.declarative import declarative_base
@@ -93,6 +95,32 @@ class User(TableDeclarativeBase):
 
     def __repr__(self):
         return f"<User {self.mention()} having {self.credit} credit>"
+
+
+class Visitor(TableDeclarativeBase):
+    """First and latest recorded /start timestamps for a Telegram user, in UTC."""
+
+    __tablename__ = "visitors"
+
+    user_id = Column(BigInteger, ForeignKey("users.user_id"), primary_key=True)
+    first_start = Column(DateTime, nullable=False)
+    latest_start = Column(DateTime, nullable=False)
+
+    @classmethod
+    def record_start(cls, session, user_id, started_at):
+        # The user may have been created in the same transaction.
+        session.flush()
+        insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else postgres_insert
+        record = insert(cls.__table__).values(user_id=user_id, first_start=started_at, latest_start=started_at)
+        session.execute(record.on_conflict_do_update(
+            index_elements=[cls.user_id],
+            set_={
+                "first_start": case((record.excluded.first_start < cls.first_start, record.excluded.first_start),
+                                    else_=cls.first_start),
+                "latest_start": case((record.excluded.latest_start > cls.latest_start, record.excluded.latest_start),
+                                     else_=cls.latest_start),
+            },
+        ))
 
 
 class ShopSetting(TableDeclarativeBase):

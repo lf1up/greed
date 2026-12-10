@@ -44,6 +44,7 @@ class Worker(threading.Thread):
                  cfg: nuconfig.NuConfig,
                  engine,
                  *args,
+                 started_at=None,
                  **kwargs):
         # Initialize the thread
         super().__init__(name=f"Worker {chat.id}", *args, **kwargs)
@@ -53,6 +54,7 @@ class Worker(threading.Thread):
         self.telegram_user: telegram.User = telegram_user
         self.cfg = cfg
         self.engine = engine
+        self.started_at = started_at
         self.loc = None
         # Open a new database session
         log.debug(f"Opening new database session for {self.name}")
@@ -167,8 +169,9 @@ class Worker(threading.Thread):
         # Get the user db data from the users and admin tables
         self.user = self.session.query(db.User).filter(db.User.user_id == self.chat.id).one_or_none()
         self.admin = self.session.query(db.Admin).filter(db.Admin.user_id == self.chat.id).one_or_none()
+        new_user = self.user is None
         # If the user isn't registered, create a new record and add it to the db
-        if self.user is None:
+        if new_user:
             # Check if there are other registered users: if there aren't any, the first user will be owner of the bot
             will_be_owner = (self.session.query(db.Admin).first() is None)
             # Create the new record
@@ -188,8 +191,13 @@ class Worker(threading.Thread):
                                       live_mode=False)
                 # Add the admin to the transaction
                 self.session.add(self.admin)
-            # Commit the transaction
-            self.session.commit()
+        if self.admin is None:
+            started_at = self.started_at or datetime.datetime.utcnow()
+            if started_at.tzinfo is not None:
+                started_at = started_at.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+            db.Visitor.record_start(self.session, self.user.user_id, started_at)
+        self.session.commit()
+        if new_user:
             log.info(f"Created new user: {self.user}")
             if will_be_owner:
                 log.warning(f"User was auto-promoted to Admin as no other admins existed: {self.user}")
@@ -953,6 +961,7 @@ class Worker(threading.Thread):
         while True:
             # Create a keyboard with the admin main menu based on the admin permissions specified in the db
             keyboard = []
+            can_view_visitors = self.admin.is_owner or self.admin.create_transactions
             if self.admin.edit_products:
                 keyboard.append([self.loc.get("menu_products"), self.loc.get("menu_categories")])
             if self.admin.receive_orders:
@@ -964,6 +973,8 @@ class Worker(threading.Thread):
             if self.admin.is_owner:
                 keyboard.append([self.loc.get("menu_edit_admins")])
                 keyboard.append([self.loc.get("menu_shop_settings")])
+            if can_view_visitors:
+                keyboard.append([self.loc.get("menu_visitors")])
             keyboard.append([self.loc.get("menu_user_mode")])
             # Send the previously created keyboard to the user (ensuring it can be clicked only 1 time)
             self.bot.send_message(self.chat.id, self.loc.get("conversation_open_admin_menu"),
@@ -977,7 +988,8 @@ class Worker(threading.Thread):
                                                           self.loc.get("menu_transactions"),
                                                           self.loc.get("menu_csv"),
                                                           self.loc.get("menu_edit_admins"),
-                                                          self.loc.get("menu_shop_settings")])
+                                                          self.loc.get("menu_shop_settings"),
+                                                          self.loc.get("menu_visitors")])
             # If the user has selected the Products option and has the privileges to perform the action...
             if selection == self.loc.get("menu_products") and self.admin.edit_products:
                 # Open the products menu
@@ -1004,6 +1016,8 @@ class Worker(threading.Thread):
                 self.__add_admin()
             elif selection == self.loc.get("menu_shop_settings") and self.admin.is_owner:
                 self.__shop_settings_menu()
+            elif selection == self.loc.get("menu_visitors") and can_view_visitors:
+                self.__visitors_menu()
             # If the user has selected the Transactions option and has the privileges to perform the action...
             elif selection == self.loc.get("menu_transactions") and self.admin.create_transactions:
                 # Open the transaction pages
@@ -1012,6 +1026,50 @@ class Worker(threading.Thread):
             elif selection == self.loc.get("menu_csv") and self.admin.create_transactions:
                 # Generate the .csv file
                 self.__transactions_file()
+
+    def __visitors_menu(self):
+        page = 0
+        page_size = 10
+        previous = self.loc.get("menu_previous")
+        next_page = self.loc.get("menu_next")
+        while True:
+            with sqlalchemy.orm.Session(self.engine) as session:
+                visitors = session.query(db.User, db.Visitor).outerjoin(
+                    db.Visitor, db.Visitor.user_id == db.User.user_id,
+                ).outerjoin(db.Admin, db.Admin.user_id == db.User.user_id).filter(db.Admin.user_id.is_(None))
+                total = visitors.count()
+                if not total:
+                    self.bot.send_message(self.chat.id, self.loc.get("visitors_empty"))
+                    return
+                pages = (total + page_size - 1) // page_size
+                page = min(page, pages - 1)
+                rows = visitors.order_by(
+                    db.Visitor.latest_start.is_(None), db.Visitor.latest_start.desc(), db.User.user_id,
+                ).offset(page * page_size).limit(page_size).all()
+                entries = []
+                for user, visit in rows:
+                    username = f" (@{escape(user.username[:64])})" if user.username else ""
+                    if visit is None:
+                        dates = self.loc.get("visitor_dates_unknown")
+                    else:
+                        dates = self.loc.get("visitor_start_dates",
+                                             first=visit.first_start.strftime("%Y-%m-%d %H:%M"),
+                                             latest=visit.latest_start.strftime("%Y-%m-%d %H:%M"))
+                    entries.append(f"<b>{escape(user.full_name[:120])}</b>{username} · "
+                                   f"<code>{user.user_id}</code>\n{dates}")
+
+            options = []
+            if page > 0:
+                options.append(previous)
+            if page + 1 < pages:
+                options.append(next_page)
+            selection = self.__location_option(
+                self.loc.get("visitors_page", total=total, page=page + 1, pages=pages,
+                             visitors="\n\n".join(entries)), options,
+            )
+            if selection is None:
+                return
+            page += 1 if selection == next_page else -1
 
     def __shop_settings_menu(self):
         language_option = self.loc.get("menu_shop_language")

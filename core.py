@@ -210,6 +210,7 @@ def main():
                                                telegram_user=update.message.from_user,
                                                cfg=user_cfg,
                                                engine=engine,
+                                               started_at=update.message.date,
                                                daemon=True)
                     # Start the worker
                     log.debug(f"Starting {new_worker.name}")

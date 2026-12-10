@@ -151,6 +151,11 @@ menu_credit_card = "💳 By credit card"
 
 # Admin menu: products
 menu_products = "📝️ Products"
+menu_visitors = "👥 Visitors"
+visitors_page = "<b>👥 Visitors ({total})</b> · Page {page} of {pages}\n\n{visitors}"
+visitors_empty = "No visitors yet."
+visitor_start_dates = "First recorded start {first} UTC · Latest start {latest} UTC"
+visitor_dates_unknown = "Start dates unavailable."
 menu_categories = "📁 Categories"
 menu_add_category = "➕ Add category"
 menu_product_category = "📁 Change category"
