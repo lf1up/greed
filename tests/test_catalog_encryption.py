@@ -47,9 +47,11 @@ class CatalogEncryptionTests(unittest.TestCase):
         name = "Catalog secret name"
         description = "Catalog secret description"
         photo = b"Catalog secret image"
+        category_name = "Catalog secret category"
         with Session(self.engine) as session:
+            category = db.Category.create(session, category_name)
             product = db.Product.create(session, name=name, description=description, price=21349,
-                                        areas={Area("Yerevan", "Kentron")})
+                                        areas={Area("Yerevan", "Kentron")}, category_id=category.id)
             product.set_image(photo)
             session.commit()
             product_id = product.id
@@ -57,11 +59,15 @@ class CatalogEncryptionTests(unittest.TestCase):
         with self.engine.connect() as connection:
             row = connection.execute(select(db.Product.__table__)).mappings().one()
             self.assertEqual(set(row), {"id", "encrypted_details", "encrypted_image"})
-            for plain in (name.encode(), description.encode(), b"21349", b"Kentron", photo):
+            for plain in (name.encode(), description.encode(), b"21349", b"Kentron", b'"category_id"', photo):
                 self.assertNotIn(plain, row["encrypted_details"] + row["encrypted_image"])
+            category_row = connection.execute(select(db.Category.__table__)).mappings().one()
+            self.assertEqual(set(category_row), {"id", "encrypted_name"})
+            self.assertNotIn(category_name.encode(), category_row["encrypted_name"])
 
         with Session(self.engine) as session:
             product = session.get(db.Product, product_id)
+            self.assertEqual(session.get(db.Category, product.category_id).name, category_name)
             bot = Mock()
             worker = SimpleNamespace(bot=bot, loc=Localization("en", fallback="en"), Price=str)
             product.send_as_message(worker, 1)
@@ -91,7 +97,7 @@ class CatalogEncryptionTests(unittest.TestCase):
         self.addCleanup(source.dispose)
         legacy = MetaData()
         for table in db.TableDeclarativeBase.metadata.sorted_tables:
-            if table is not db.Product.__table__:
+            if table not in (db.Product.__table__, db.Category.__table__):
                 table.to_metadata(legacy)
         products = Table("products", legacy, Column("id", Integer, primary_key=True),
                          Column("name", String), Column("description", String), Column("price", Integer),
@@ -164,10 +170,13 @@ class CatalogEncryptionTests(unittest.TestCase):
         self.assertNotIn("additional_product_locations", inspector.get_table_names())
         self.assertTrue(any(key["referred_table"] == "products"
                             for key in inspector.get_foreign_keys("orderitems")))
+        db.Category.__table__.create(source)
         with Session(source) as session:
             self.assertEqual(session.get(db.User, 10).credit, 700)
             self.assertEqual(session.query(db.Transaction).one().value, 700)
-            product = db.Product.create(session, name="New encrypted name", description="", price=100, areas=set())
+            category = db.Category.create(session, "General")
+            product = db.Product.create(session, name="New encrypted name", description="", price=100, areas=set(),
+                                        category_id=category.id)
             session.commit()
             self.assertEqual(product.name, "New encrypted name")
         self.assertNotIn(b"New encrypted name", (self.directory / "legacy.sqlite").read_bytes())
@@ -208,6 +217,7 @@ class CatalogEncryptionTests(unittest.TestCase):
         with Session(source) as session:
             self.assertEqual(session.get(db.User, 10).credit, 700)
             self.assertEqual(session.query(db.Transaction).one().value, 700)
+            self.assertEqual(session.query(db.Category).count(), 0)
 
     def test_startup_encrypts_legacy_catalog_and_preserves_order_history(self):
         source, _ = self.legacy_order(deleted=True)
@@ -241,6 +251,35 @@ class CatalogEncryptionTests(unittest.TestCase):
             self.assertEqual(catalog_crypto.decrypt(20, b"image", item.product._image), b"Legacy image")
             self.assertEqual(order.transaction.value, -700)
             self.assertEqual(session.get(db.User, 10).credit, 700)
+            category = session.query(db.Category).one()
+            self.assertEqual((category.name, item.product.category_id), ("General", category.id))
+
+    def test_startup_backfills_existing_encrypted_catalog(self):
+        source, _ = self.legacy_order()
+        migrate_catalog_in_place(source)
+        env = {"DB_ENGINE": str(source.url), "TELEGRAM_BOT_TOKEN": "test-token",
+               "CONFIG_PATH": str(self.directory / "missing.toml")}
+
+        class PollingStarted(Exception):
+            pass
+
+        with (
+            patch.dict(os.environ, env),
+            patch("core.duckbot.factory") as factory,
+            patch("core.migrate_catalog_in_place") as migration,
+        ):
+            factory.return_value.return_value.get_updates.side_effect = PollingStarted
+            for _ in range(2):
+                with self.assertRaises(PollingStarted):
+                    core.main()
+            migration.assert_not_called()
+
+        with Session(source) as session:
+            category = session.query(db.Category).one()
+            product = session.get(db.Product, 20)
+            self.assertEqual((category.name, product.category_id), ("General", category.id))
+            self.assertEqual((product.name, product.price), ("Legacy name", 700))
+            self.assertEqual(session.get(db.Order, 30).items[0].product_id, product.id)
 
     def test_populated_in_place_migration_rolls_back_if_schema_change_fails(self):
         source, products = self.legacy_order()
@@ -264,7 +303,8 @@ class CatalogEncryptionTests(unittest.TestCase):
     def test_startup_requires_key_and_rejects_wrong_key_before_polling(self):
         db.TableDeclarativeBase.metadata.create_all(self.engine)
         with Session(self.engine) as session:
-            db.Product.create(session, name="Stored", description="", price=100, areas=set())
+            category = db.Category.create(session, "General")
+            db.Product.create(session, name="Stored", description="", price=100, areas=set(), category_id=category.id)
             session.commit()
 
         env = {"DB_ENGINE": str(self.engine.url), "TELEGRAM_BOT_TOKEN": "test-token",

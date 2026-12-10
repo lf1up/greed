@@ -524,13 +524,33 @@ class Worker(threading.Thread):
         self.bot.send_message(self.chat.id, self.loc.get("customer_area_saved", city=escape(area.city),
                                                          district=escape(area.district)))
 
+    def __category_options(self, category_ids=None):
+        categories = self.session.query(db.Category).populate_existing()
+        if category_ids is not None:
+            categories = categories.filter(db.Category.id.in_(category_ids))
+        return dict(sorted(
+            ((f"📁 {category.name}", category.id) for category in categories),
+            key=lambda option: option[0].casefold(),
+        ))
+
     def __order_menu(self):
         """User menu to order products from the shop."""
         area = self.__customer_area()
         if area is None:
             self.bot.send_message(self.chat.id, self.loc.get("error_location_required"))
             return
-        products = [product for product in db.Product.active(self.session) if product.is_available_in(area)]
+        products = self.session.query(db.Product).populate_existing()
+        options = self.__category_options({product.category_id for product in products
+                                           if product.is_available_in(area)})
+        if not options:
+            self.bot.send_message(self.chat.id, self.loc.get("error_no_products_in_area"))
+            return
+        selection = self.__location_option(self.loc.get("choose_order_category"), options, columns=1)
+        if selection is None:
+            return
+        category_id = options[selection]
+        products = [product for product in products
+                    if product.category_id == category_id and product.is_available_in(area)]
         if not products:
             self.bot.send_message(self.chat.id, self.loc.get("error_no_products_in_area"))
             return
@@ -671,9 +691,9 @@ class Worker(threading.Thread):
                                                                                callback_data="cmd_cancel")]])
         self.bot.send_message(self.chat.id, self.loc.get("ask_order_notes"), reply_markup=cancel)
         notes = self.__wait_for_regex(r"(.*)", cancellable=True)
-        self.__checkout_cart(area, cart, notes if not isinstance(notes, CancelSignal) else "")
+        self.__checkout_cart(area, cart, notes if not isinstance(notes, CancelSignal) else "", category_id=category_id)
 
-    def __checkout_cart(self, area, cart, notes):
+    def __checkout_cart(self, area, cart, notes, *, category_id):
         items = {product.id: (quantity, product.price) for product, quantity in cart.values() if quantity}
         total = sum(quantity * price for quantity, price in items.values())
         credit_required = total - self.user.credit
@@ -687,10 +707,11 @@ class Worker(threading.Thread):
                 return
 
         # Product edits take the same lock. Recheck the catalog after acquiring it
-        # in case a manager changed the price or availability while the cart was open.
+        # in case a manager changed the price, category, or availability while the cart was open.
         db.Product.lock_for_update(self.session, items)
         products = self.session.query(db.Product).filter(db.Product.id.in_(items)).populate_existing()
-        prices = {product.id: product.price for product in products if product.is_available_in(area)}
+        prices = {product.id: product.price for product in products
+                  if product.category_id == category_id and product.is_available_in(area)}
         if self.__customer_area(lock=True) != area or prices != {product_id: price for product_id, (_, price) in items.items()}:
             self.session.rollback()
             self.bot.send_message(self.chat.id, self.loc.get("error_cart_location_changed"))
@@ -935,7 +956,7 @@ class Worker(threading.Thread):
             # Create a keyboard with the admin main menu based on the admin permissions specified in the db
             keyboard = []
             if self.admin.edit_products:
-                keyboard.append([self.loc.get("menu_products")])
+                keyboard.append([self.loc.get("menu_products"), self.loc.get("menu_categories")])
             if self.admin.receive_orders:
                 keyboard.append([self.loc.get("menu_orders")])
             if self.admin.create_transactions:
@@ -951,6 +972,7 @@ class Worker(threading.Thread):
                                   reply_markup=telegram.ReplyKeyboardMarkup(keyboard, one_time_keyboard=True))
             # Wait for a reply from the user
             selection = self.__wait_for_specific_message([self.loc.get("menu_products"),
+                                                          self.loc.get("menu_categories"),
                                                           self.loc.get("menu_orders"),
                                                           self.loc.get("menu_user_mode"),
                                                           self.loc.get("menu_edit_credit"),
@@ -962,6 +984,8 @@ class Worker(threading.Thread):
             if selection == self.loc.get("menu_products") and self.admin.edit_products:
                 # Open the products menu
                 self.__products_menu()
+            elif selection == self.loc.get("menu_categories") and self.admin.edit_products:
+                self.__categories_menu()
             # If the user has selected the Orders option and has the privileges to perform the action...
             elif selection == self.loc.get("menu_orders") and self.admin.receive_orders:
                 # Open the orders menu
@@ -1039,6 +1063,45 @@ class Worker(threading.Thread):
             db.ShopSetting.set_value(self.engine, "crypto_topup_address", address)
             self.bot.send_message(self.chat.id, self.loc.get("shop_usdt_address_saved", address=address))
 
+    def __categories_menu(self):
+        options = self.__category_options()
+        add = self.loc.get("menu_add_category")
+        selection = self.__location_option(self.loc.get("conversation_admin_categories"),
+                                            [add, *options], columns=1)
+        if selection is None:
+            return
+
+        category_id = options.get(selection)
+        self.bot.send_message(self.chat.id, self.loc.get("ask_category_name"),
+                              reply_markup=telegram.InlineKeyboardMarkup([[
+                                  telegram.InlineKeyboardButton(self.loc.get("menu_cancel"),
+                                                                callback_data="cmd_cancel")
+                              ]]))
+        name = self.__wait_for_regex(r"\A[^\S\r\n]*(\S(?:[^\r\n]{0,78}\S)?)[^\S\r\n]*\Z", cancellable=True)
+        if isinstance(name, CancelSignal):
+            return
+
+        db.Category.lock_for_update(self.session)
+        if any(category.id != category_id and category.name.casefold() == name.casefold()
+               for category in self.session.query(db.Category).populate_existing()):
+            self.session.rollback()
+            self.bot.send_message(self.chat.id, self.loc.get("error_duplicate_category"))
+            return
+        if category_id is None:
+            db.Category.create(self.session, name)
+        else:
+            self.session.get(db.Category, category_id, populate_existing=True).name = name
+        self.session.commit()
+        self.bot.send_message(self.chat.id, self.loc.get("success_category_saved"))
+
+    def __choose_product_category(self):
+        options = self.__category_options()
+        if not options:
+            self.bot.send_message(self.chat.id, self.loc.get("error_category_required"))
+            return None
+        selection = self.__location_option(self.loc.get("choose_product_category"), options, columns=1)
+        return options.get(selection)
+
     def __products_menu(self):
         """Display the admin menu to select a product to edit."""
         # Get the products list from the db
@@ -1074,12 +1137,29 @@ class Worker(threading.Thread):
             product = products[selection]
             edit = self.loc.get("menu_edit_product")
             availability = self.loc.get("menu_product_availability")
+            category = self.loc.get("menu_product_category")
             action = self.__location_option(self.loc.get("choose_product_action", name=escape(product.name)),
-                                            [edit, availability], columns=1)
+                                            [edit, availability, category], columns=1)
             if action == edit:
                 self.__edit_product_menu(product=product)
             elif action == availability:
                 self.__change_product_areas(product)
+            elif action == category:
+                self.__change_product_category(product.id)
+
+    def __change_product_category(self, product_id):
+        category_id = self.__choose_product_category()
+        if category_id is None:
+            return
+        db.Product.lock_for_update(self.session, [product_id])
+        product = self.session.get(db.Product, product_id, populate_existing=True)
+        if product is None or product.read_details()["deleted"]:
+            self.session.rollback()
+            self.bot.send_message(self.chat.id, self.loc.get("error_cart_location_changed"))
+            return
+        product.update_details(category_id=category_id)
+        self.session.commit()
+        self.bot.send_message(self.chat.id, self.loc.get("success_product_edited"))
 
     def __choose_product_areas(self, current=()):
         all_areas = self.loc.get("menu_all_areas")
@@ -1137,6 +1217,10 @@ class Worker(threading.Thread):
 
     def __edit_product_menu(self, product: Optional[db.Product] = None):
         """Add a product to the database or edit an existing one."""
+        if product is None:
+            category_id = self.__choose_product_category()
+            if category_id is None:
+                return
         # Create an inline keyboard with a single skip button
         cancel = telegram.InlineKeyboardMarkup([[telegram.InlineKeyboardButton(self.loc.get("menu_skip"),
                                                                                callback_data="cmd_cancel")]])
@@ -1210,7 +1294,8 @@ class Worker(threading.Thread):
             photo = response.content
 
         if product is None:
-            product = db.Product.create(self.session, name=name, description=description, price=price, areas=areas)
+            product = db.Product.create(self.session, name=name, description=description, price=price,
+                                        areas=areas, category_id=category_id)
         else:
             db.Product.lock_for_update(self.session, [product.id])
             product = self.session.get(db.Product, product.id, populate_existing=True)

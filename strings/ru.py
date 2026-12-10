@@ -146,6 +146,16 @@ menu_credit_card = "💳 Кредитной картой"
 
 # Admin menu: products
 menu_products = "📝️ Продукты"
+menu_categories = "📁 Категории"
+menu_add_category = "➕ Добавить категорию"
+menu_product_category = "📁 Изменить категорию"
+conversation_admin_categories = "Добавьте категорию или выберите существующую, чтобы переименовать её."
+ask_category_name = "Отправьте название категории (до 80 символов в одной строке)."
+choose_order_category = "Из какой категории вы хотите заказать товары?"
+choose_product_category = "Выберите категорию товара."
+error_category_required = "Прежде чем добавлять товар, создайте категорию в разделе «Категории»."
+error_duplicate_category = "Категория с таким названием уже существует."
+success_category_saved = "Категория сохранена."
 
 # Admin menu: orders
 menu_orders = "📦 Заказы"

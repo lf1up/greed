@@ -151,6 +151,16 @@ menu_credit_card = "💳 By credit card"
 
 # Admin menu: products
 menu_products = "📝️ Products"
+menu_categories = "📁 Categories"
+menu_add_category = "➕ Add category"
+menu_product_category = "📁 Change category"
+conversation_admin_categories = "Add a category or select one to rename."
+ask_category_name = "Send the category name (up to 80 characters on one line)."
+choose_order_category = "Which category would you like to shop in?"
+choose_product_category = "Choose a category for the product."
+error_category_required = "Create a category in Categories before adding a product."
+error_duplicate_category = "A category with that name already exists."
+success_category_saved = "Category saved."
 
 # Admin menu: orders
 menu_orders = "📦 Orders"

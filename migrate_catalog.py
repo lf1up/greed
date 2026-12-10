@@ -6,13 +6,30 @@ import sys
 from collections import defaultdict
 
 from sqlalchemy import LargeBinary, MetaData, Table, create_engine, func, inspect, select, text
+from sqlalchemy.orm import Session
 
 from catalog_crypto import catalog_cipher, encrypt, encrypt_details
-from database import Product, TableDeclarativeBase
+from database import Category, Product, TableDeclarativeBase
 
 
 class MigrationError(RuntimeError):
     pass
+
+
+def backfill_categories(engine):
+    """Assign products from older catalogs to an encrypted General category."""
+    with Session(engine) as session, session.begin():
+        Category.lock_for_update(session)
+        categories = {category.name.casefold(): category for category in session.query(Category)}
+        missing = [product.id for product in session.query(Product) if product.category_id is None]
+        if not missing:
+            return
+
+        Product.lock_for_update(session, missing)
+        general = categories.get("general") or Category.create(session, "General")
+        for product in session.query(Product).filter(Product.id.in_(missing)).populate_existing():
+            if product.category_id is None:
+                product.update_details(category_id=general.id)
 
 
 def _legacy_rows(connection, metadata, table_names, *, in_place=False):

@@ -90,13 +90,21 @@ or select one or more districts across cities. Use **Cities** to switch cities a
 **Save locations** to apply the selections. Greed creates the location tables at startup and
 preserves existing product restrictions and order histories.
 
+## Shop categories
+
+**Order products** opens the list of categories with products available in the customer's district.
+Managers can create and rename categories under **Categories**, beside **Products**.
+Every new product needs a category. Use **Change category** on an existing product to move it.
+At startup, Greed assigns existing uncategorized products to **General** and preserves their
+availability and order references.
+
 ## Catalog encryption
 
-Greed encrypts product names, descriptions, prices, images, availability, and deletion
-status before sending them to the database. The database retains product IDs for order
-references. Wallet balances, transaction totals, order records, and other shop data use
-their existing schema. Greed filters the decrypted catalog in memory and suppresses raw
-request and exception details in server logs.
+Greed encrypts product names, descriptions, prices, images, availability, deletion status,
+category names, and category assignments before sending them to the database. The database
+retains product IDs for order references. Wallet balances, transaction totals, order records,
+and other shop data use their existing schema. Greed filters the decrypted catalog in memory
+and suppresses raw request and exception details in server logs.
 
 Set `PRODUCT_ENCRYPTION_KEY` as an encrypted runtime variable. Its value is a base64
 encoding of a randomly generated 32-byte key. For example, generate it locally with

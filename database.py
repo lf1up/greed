@@ -3,7 +3,7 @@ import typing
 from html import escape
 
 import telegram
-from sqlalchemy import Column, ForeignKey, UniqueConstraint, select
+from sqlalchemy import Column, ForeignKey, UniqueConstraint, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import Integer, BigInteger, String, Text, LargeBinary, DateTime, Boolean
 from sqlalchemy.ext.declarative import declarative_base
@@ -17,6 +17,13 @@ if typing.TYPE_CHECKING:
     import worker
 
 log = logging.getLogger(__name__)
+
+
+def begin_sqlite_write(session):
+    connection = session.connection()
+    if not connection.connection.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+
 
 # Create a base class to define all the database subclasses
 TableDeclarativeBase = declarative_base()
@@ -142,6 +149,36 @@ class OrderLocation(TableDeclarativeBase):
     district = Column(String, nullable=False)
 
 
+class Category(TableDeclarativeBase):
+    __tablename__ = "categories"
+
+    id = Column(Integer, primary_key=True)
+    _name = Column("encrypted_name", LargeBinary, nullable=False)
+
+    @classmethod
+    def create(cls, session, name):
+        category = cls(_name=b"")
+        session.add(category)
+        session.flush()
+        category.name = name
+        return category
+
+    @property
+    def name(self):
+        return catalog_crypto.decrypt(self.id, b"category-name", self._name).decode("utf-8")
+
+    @name.setter
+    def name(self, value):
+        self._name = catalog_crypto.encrypt(self.id, b"category-name", value.encode("utf-8"))
+
+    @classmethod
+    def lock_for_update(cls, session):
+        if session.get_bind().dialect.name == "sqlite":
+            begin_sqlite_write(session)
+        else:
+            session.execute(text("LOCK TABLE categories IN SHARE ROW EXCLUSIVE MODE"))
+
+
 class Product(TableDeclarativeBase):
     """A purchasable product."""
 
@@ -152,7 +189,9 @@ class Product(TableDeclarativeBase):
     _image = deferred(Column("encrypted_image", LargeBinary))
 
     @classmethod
-    def create(cls, session, *, name, description, price, areas):
+    def create(cls, session, *, name, description, price, areas, category_id):
+        if category_id is None or session.get(Category, category_id) is None:
+            raise ValueError("A valid category is required.")
         # Allocate the existing numeric ID inside this transaction so every
         # ciphertext is authenticated against its product and field.
         product = cls(_details=b"")
@@ -164,6 +203,7 @@ class Product(TableDeclarativeBase):
             "price": price,
             "deleted": False,
             "areas": sorted(areas),
+            "category_id": category_id,
         })
         return product
 
@@ -188,6 +228,10 @@ class Product(TableDeclarativeBase):
         return self.read_details()["price"]
 
     @property
+    def category_id(self):
+        return self.read_details().get("category_id")
+
+    @property
     def has_image(self):
         return self._image is not None
 
@@ -210,9 +254,7 @@ class Product(TableDeclarativeBase):
     def lock_for_update(cls, session, product_ids):
         if session.get_bind().dialect.name == "sqlite":
             # SQLite uses a database-wide write lock instead of row locks.
-            connection = session.connection()
-            if not connection.connection.in_transaction:
-                connection.exec_driver_sql("BEGIN IMMEDIATE")
+            begin_sqlite_write(session)
         else:
             session.query(cls.id).filter(cls.id.in_(product_ids)).order_by(cls.id).with_for_update().all()
 

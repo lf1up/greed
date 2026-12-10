@@ -13,7 +13,7 @@ import duckbot
 import localization
 import nuconfig
 import worker
-from migrate_catalog import MigrationError, migrate_catalog_in_place
+from migrate_catalog import MigrationError, backfill_categories, migrate_catalog_in_place
 from utils import normalize_tron_address, valid_tron_address
 
 try:
@@ -142,15 +142,14 @@ def main():
     database.TableDeclarativeBase.metadata.create_all()
     log.debug("Preparing the tables through deferred reflection...")
     sed.DeferredReflection.prepare(engine)
-    products = database.Product.__table__
-    with engine.connect() as connection:
-        record = connection.execute(sqlalchemy.select(products.c.id, products.c.encrypted_details).limit(1)).first()
-    if record is not None:
-        try:
-            catalog_crypto.decrypt_details(record.id, record.encrypted_details)
-        except catalog_crypto.CatalogEncryptionError:
-            log.error("The configured key could not authenticate the existing database.")
-            sys.exit(2)
+    try:
+        backfill_categories(engine)
+    except catalog_crypto.CatalogEncryptionError:
+        log.error("The configured key could not authenticate the existing database.")
+        sys.exit(2)
+    except sqlalchemy.exc.SQLAlchemyError:
+        log.error("Catalog migration failed. Check database permissions and locks.")
+        sys.exit(2)
 
     # Create a bot instance
     bot = duckbot.factory(user_cfg)(request=telegram.utils.request.Request(user_cfg["Telegram"]["con_pool_size"]))
