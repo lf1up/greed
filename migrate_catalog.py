@@ -20,7 +20,7 @@ def backfill_categories(engine):
     """Assign products from older catalogs to an encrypted General category."""
     with Session(engine) as session, session.begin():
         Category.lock_for_update(session)
-        categories = {category.name.casefold(): category for category in session.query(Category)}
+        categories = {category.name.casefold(): category for category in Category.active(session)}
         missing = [product.id for product in session.query(Product) if product.category_id is None]
         if not missing:
             return

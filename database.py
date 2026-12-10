@@ -149,6 +149,10 @@ class OrderLocation(TableDeclarativeBase):
     district = Column(String, nullable=False)
 
 
+class CategoryUnavailable(ValueError):
+    pass
+
+
 class Category(TableDeclarativeBase):
     __tablename__ = "categories"
 
@@ -165,11 +169,24 @@ class Category(TableDeclarativeBase):
 
     @property
     def name(self):
-        return catalog_crypto.decrypt(self.id, b"category-name", self._name).decode("utf-8")
+        return catalog_crypto.decrypt(self.id, b"category-name", self._name).decode("utf-8") or None
 
     @name.setter
     def name(self, value):
+        if not value.strip():
+            raise ValueError("A category name is required.")
         self._name = catalog_crypto.encrypt(self.id, b"category-name", value.encode("utf-8"))
+
+    def delete(self):
+        # Keep the ID reserved for historical references and stale menu selections.
+        self._name = catalog_crypto.encrypt(self.id, b"category-name", b"")
+
+    @classmethod
+    def active(cls, session, *, ids=None):
+        categories = session.query(cls).populate_existing()
+        if ids is not None:
+            categories = categories.filter(cls.id.in_(ids))
+        return [category for category in categories if category.name is not None]
 
     @classmethod
     def lock_for_update(cls, session):
@@ -177,6 +194,12 @@ class Category(TableDeclarativeBase):
             begin_sqlite_write(session)
         else:
             session.execute(text("LOCK TABLE categories IN SHARE ROW EXCLUSIVE MODE"))
+
+    @classmethod
+    def get_active_for_update(cls, session, category_id):
+        cls.lock_for_update(session)
+        category = session.get(cls, category_id, populate_existing=True)
+        return category if category is not None and category.name is not None else None
 
 
 class Product(TableDeclarativeBase):
@@ -190,8 +213,8 @@ class Product(TableDeclarativeBase):
 
     @classmethod
     def create(cls, session, *, name, description, price, areas, category_id):
-        if category_id is None or session.get(Category, category_id) is None:
-            raise ValueError("A valid category is required.")
+        if category_id is None or Category.get_active_for_update(session, category_id) is None:
+            raise CategoryUnavailable("A valid category is required.")
         # Allocate the existing numeric ID inside this transaction so every
         # ciphertext is authenticated against its product and field.
         product = cls(_details=b"")
@@ -237,7 +260,7 @@ class Product(TableDeclarativeBase):
 
     @classmethod
     def active(cls, session):
-        return [product for product in session.query(cls) if not product.read_details()["deleted"]]
+        return [product for product in session.query(cls).populate_existing() if not product.read_details()["deleted"]]
 
     def is_available_in(self, area: Area):
         details = self.read_details()

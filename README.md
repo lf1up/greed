@@ -93,7 +93,8 @@ preserves existing product restrictions and order histories.
 ## Shop categories
 
 **Order products** opens the list of categories with products available in the customer's district.
-Managers can create and rename categories under **Categories**, beside **Products**.
+Managers can create, rename, and delete categories under **Categories**, beside **Products**.
+Before deleting a category with active products, move them to another category.
 Every new product needs a category. Use **Change category** on an existing product to move it.
 At startup, Greed assigns existing uncategorized products to **General** and preserves their
 availability and order references.

@@ -525,9 +525,7 @@ class Worker(threading.Thread):
                                                          district=escape(area.district)))
 
     def __category_options(self, category_ids=None):
-        categories = self.session.query(db.Category).populate_existing()
-        if category_ids is not None:
-            categories = categories.filter(db.Category.id.in_(category_ids))
+        categories = db.Category.active(self.session, ids=category_ids)
         return dict(sorted(
             ((f"📁 {category.name}", category.id) for category in categories),
             key=lambda option: option[0].casefold(),
@@ -1071,7 +1069,20 @@ class Worker(threading.Thread):
         if selection is None:
             return
 
-        category_id = options.get(selection)
+        if selection == add:
+            self.__save_category()
+            return
+
+        rename = self.loc.get("menu_rename_category")
+        delete = self.loc.get("menu_delete_category")
+        action = self.__location_option(self.loc.get("choose_category_action", name=escape(selection)),
+                                        [rename, delete])
+        if action == rename:
+            self.__save_category(options[selection])
+        elif action == delete:
+            self.__delete_category(options[selection], selection)
+
+    def __save_category(self, category_id=None):
         self.bot.send_message(self.chat.id, self.loc.get("ask_category_name"),
                               reply_markup=telegram.InlineKeyboardMarkup([[
                                   telegram.InlineKeyboardButton(self.loc.get("menu_cancel"),
@@ -1082,17 +1093,42 @@ class Worker(threading.Thread):
             return
 
         db.Category.lock_for_update(self.session)
+        categories = db.Category.active(self.session)
+        existing = next((category for category in categories if category.id == category_id), None)
+        if category_id is not None and existing is None:
+            self.session.rollback()
+            self.bot.send_message(self.chat.id, self.loc.get("error_category_unavailable"))
+            return
         if any(category.id != category_id and category.name.casefold() == name.casefold()
-               for category in self.session.query(db.Category).populate_existing()):
+               for category in categories):
             self.session.rollback()
             self.bot.send_message(self.chat.id, self.loc.get("error_duplicate_category"))
             return
-        if category_id is None:
+        if existing is None:
             db.Category.create(self.session, name)
         else:
-            self.session.get(db.Category, category_id, populate_existing=True).name = name
+            existing.name = name
         self.session.commit()
         self.bot.send_message(self.chat.id, self.loc.get("success_category_saved"))
+
+    def __delete_category(self, category_id, label):
+        confirm = self.loc.get("menu_delete_category")
+        selection = self.__location_option(self.loc.get("confirm_category_delete", name=escape(label)), [confirm])
+        if selection != confirm:
+            return
+
+        category = db.Category.get_active_for_update(self.session, category_id)
+        if category is None:
+            self.session.rollback()
+            self.bot.send_message(self.chat.id, self.loc.get("error_category_unavailable"))
+            return
+        if any(product.category_id == category_id for product in db.Product.active(self.session)):
+            self.session.rollback()
+            self.bot.send_message(self.chat.id, self.loc.get("error_category_in_use"))
+            return
+        category.delete()
+        self.session.commit()
+        self.bot.send_message(self.chat.id, self.loc.get("success_category_deleted"))
 
     def __choose_product_category(self):
         options = self.__category_options()
@@ -1150,6 +1186,10 @@ class Worker(threading.Thread):
     def __change_product_category(self, product_id):
         category_id = self.__choose_product_category()
         if category_id is None:
+            return
+        if db.Category.get_active_for_update(self.session, category_id) is None:
+            self.session.rollback()
+            self.bot.send_message(self.chat.id, self.loc.get("error_category_unavailable"))
             return
         db.Product.lock_for_update(self.session, [product_id])
         product = self.session.get(db.Product, product_id, populate_existing=True)
@@ -1294,8 +1334,13 @@ class Worker(threading.Thread):
             photo = response.content
 
         if product is None:
-            product = db.Product.create(self.session, name=name, description=description, price=price,
-                                        areas=areas, category_id=category_id)
+            try:
+                product = db.Product.create(self.session, name=name, description=description, price=price,
+                                            areas=areas, category_id=category_id)
+            except db.CategoryUnavailable:
+                self.session.rollback()
+                self.bot.send_message(self.chat.id, self.loc.get("error_category_unavailable"))
+                return
         else:
             db.Product.lock_for_update(self.session, [product.id])
             product = self.session.get(db.Product, product.id, populate_existing=True)

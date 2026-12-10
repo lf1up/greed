@@ -13,6 +13,7 @@ import database as db
 from catalog_crypto import catalog_cipher
 from localization import Localization
 from locations import Area, DISTRICTS
+from migrate_catalog import backfill_categories
 from nuconfig import NuConfig
 from worker import CancelSignal, Worker
 
@@ -271,7 +272,7 @@ class LocationTests(unittest.TestCase):
         menu = self.worker.bot.send_message.call_args_list[0].kwargs["reply_markup"].keyboard
         self.assertEqual([button.text for button in menu[0]], [loc("menu_products"), loc("menu_categories")])
 
-        self.choose(["📁 New category"])
+        self.choose(["📁 New category", loc("menu_rename_category")])
         self.worker._Worker__wait_for_regex.return_value = "Renamed category"
         self.worker._Worker__categories_menu()
         self.choose(["Universal", loc("menu_product_category"), "📁 Renamed category"])
@@ -279,6 +280,62 @@ class LocationTests(unittest.TestCase):
         with Session(self.engine) as session:
             product = session.get(db.Product, 1)
             self.assertEqual(session.get(db.Category, product.category_id).name, "Renamed category")
+
+    def test_category_deletion_preserves_products_and_order_history(self):
+        loc = self.worker.loc.get
+        delete = loc("menu_delete_category")
+        self.choose(["📁 General", delete, loc("menu_cancel")])
+        self.worker._Worker__categories_menu()
+        self.assertEqual(self.worker.session.get(db.Category, self.category_id).name, "General")
+
+        self.choose(["📁 General", delete, delete])
+        self.worker._Worker__categories_menu()
+        self.worker.bot.send_message.assert_called_with(10, loc("error_category_in_use"))
+
+        area = Area("Yerevan", "Kentron")
+        self.choose(list(area))
+        self.worker._Worker__change_customer_area()
+        product = self.worker.session.get(db.Product, 1)
+        self.worker._Worker__checkout_cart(area, {1: [product, 1]}, "", category_id=self.category_id)
+        self.choose(["Universal"])
+        self.worker._Worker__delete_product_menu()
+        self.choose(["📁 General", delete, delete])
+        self.worker._Worker__categories_menu()
+        self.worker.bot.send_message.assert_called_with(10, loc("success_category_deleted"))
+
+        backfill_categories(self.engine)
+        with Session(self.engine) as session:
+            self.assertEqual(db.Category.active(session), [])
+            order_item = session.query(db.OrderItem).one()
+            self.assertEqual(order_item.product.category_id, self.category_id)
+            self.assertEqual(order_item.product.name, "Universal")
+
+        self.choose([loc("menu_add_category")])
+        self.worker._Worker__wait_for_regex = Mock(return_value="General")
+        self.worker._Worker__categories_menu()
+        with Session(self.engine) as session:
+            category, = db.Category.active(session)
+            self.assertNotEqual(category.id, self.category_id)
+
+    def test_category_deleted_during_product_creation_cannot_be_used(self):
+        loc = self.worker.loc.get
+        with Session(self.engine) as session:
+            category_id = db.Category.create(session, "Temporary").id
+            session.commit()
+
+        def delete_before_save(**_):
+            with Session(self.engine) as session:
+                db.Category.get_active_for_update(session, category_id).delete()
+                session.commit()
+            return CancelSignal()
+
+        self.choose([loc("menu_add_product"), "📁 Temporary", loc("menu_all_areas")])
+        self.worker._Worker__wait_for_regex = Mock(side_effect=["New product", "Description", "1.00"])
+        self.worker._Worker__wait_for_photo = Mock(side_effect=delete_before_save)
+        self.worker._Worker__products_menu()
+
+        self.worker.bot.send_message.assert_called_with(10, loc("error_category_unavailable"))
+        self.assertEqual(self.worker.session.query(db.Product).count(), 1)
 
 
 if __name__ == "__main__":
